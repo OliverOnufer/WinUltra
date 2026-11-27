@@ -1,18 +1,18 @@
-// WinUltra: a glass Dynamic Island for Windows 11, in one exe.
+﻿// Ostrov: a glass Dynamic Island for Windows 11, in one exe.
 //
-// WinUltra.exe runs from wherever it is kept and never copies itself anywhere. On first run a setup
+// Ostrov.exe runs from wherever it is kept and never copies itself anywhere. On first run a setup
 // window (Setup.cs) explains each part and lets the person choose: start when they sign in (a normal
 // Start-up folder shortcut), a desktop shortcut, clipboard history, notification pop-ups, frosted glass
 // and the Caps Lock pop-up. The tray icon switches any of these later, reopens the setup window, quits,
-// or removes WinUltra. No admin rights are needed. Settings, clipboard pins and the shelf live in
-// %LOCALAPPDATA%\WinUltra.
+// or removes Ostrov. No admin rights are needed. Settings, clipboard pins and the shelf live in
+// %LOCALAPPDATA%\Ostrov.
 //
 // Build.cmd compiles with /define:FRIENDS, which selects this opt-in behaviour. The code outside
 // FRIENDS is the older self-installing variant and is not part of the published build.
 //
 // Extra command lines:
-//   WinUltra.exe --open N                opens island tab N (0 Media, 1 Controls, 2 Stats, 3 Clipboard, 4 Shelf, 5 Timer)
-//   WinUltra.exe --selftest out.txt      checks media, volume, brightness, radios, sensors and notifications
+//   Ostrov.exe --open N                opens island tab N (0 Media, 1 Controls, 2 Stats, 3 Clipboard, 4 Shelf, 5 Timer)
+//   Ostrov.exe --selftest out.txt      checks media, volume, brightness, radios, sensors and notifications
 
 using System;
 using System.Diagnostics;
@@ -23,19 +23,19 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("WinUltra")]
-[assembly: AssemblyProduct("WinUltra")]
-[assembly: AssemblyDescription("Glass Dynamic Island for Windows 11")]
+[assembly: AssemblyTitle("Ostrov")]
+[assembly: AssemblyProduct("Ostrov")]
+[assembly: AssemblyDescription("Sklenený Dynamic Island pre Windows 11")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 #if FRIENDS
-[assembly: AssemblyCompany("WinUltra")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Gamindu Sasmitha. MIT License.")]
+[assembly: AssemblyCompany("Ostrov")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Gamindu Sasmitha (WinUltra). MIT License.")]
 #endif
 
-namespace WinUltra
+namespace Ostrov
 {
-    // What the tray menu switches on and off, saved in %LOCALAPPDATA%\WinUltra\settings.txt.
+    // What the tray menu switches on and off, saved in %LOCALAPPDATA%\Ostrov\settings.txt.
     class Options
     {
         public bool ShortcutsMade;
@@ -89,26 +89,26 @@ namespace WinUltra
     {
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
-        public const string IslandTitle = "WinUltra Island";
+        public const string IslandTitle = "Ostrov Island";
 #if FRIENDS
-        const string MutexName = @"Local\WinUltraFriends", QuitEventName = @"Local\WinUltraFriendsQuit";
+        const string MutexName = @"Local\OstrovFriends", QuitEventName = @"Local\OstrovFriendsQuit";
 #else
-        const string MutexName = @"Local\WinUltra", QuitEventName = @"Local\WinUltraQuit";
+        const string MutexName = @"Local\Ostrov", QuitEventName = @"Local\OstrovQuit";
 #endif
 #if !FRIENDS
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 #endif
         static readonly string LocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 #if FRIENDS
-        // WINULTRA_DATA can point WinUltra at another data folder (handy for testing).
-        public static readonly string DataDir = Environment.GetEnvironmentVariable("WINULTRA_DATA") ?? Path.Combine(LocalAppData, "WinUltra");
+        // OSTROV_DATA can point Ostrov at another data folder (handy for testing).
+        public static readonly string DataDir = Environment.GetEnvironmentVariable("OSTROV_DATA") ?? Path.Combine(LocalAppData, "Ostrov");
         public static string ExePath { get { return ThisExe; } }
         static bool removeData;
 #else
-        public static readonly string DataDir = Path.Combine(LocalAppData, "WinUltra");
+        public static readonly string DataDir = Path.Combine(LocalAppData, "Ostrov");
 #endif
-        public static readonly string InstallDir = Path.Combine(LocalAppData, "Programs", "WinUltra");
-        public static string InstalledExe { get { return Path.Combine(InstallDir, "WinUltra.exe"); } }
+        public static readonly string InstallDir = Path.Combine(LocalAppData, "Programs", "Ostrov");
+        public static string InstalledExe { get { return Path.Combine(InstallDir, "Ostrov.exe"); } }
         static string ThisExe { get { return Process.GetCurrentProcess().MainModule.FileName; } }
 
         public static Options Options = new Options();
@@ -168,7 +168,7 @@ namespace WinUltra
             // The tray icon runs on its own thread with a WinForms message loop;
             // the island runs on this one with WPF.
             var ready = new ManualResetEvent(false);
-            var thread = new Thread(TrayThread) { IsBackground = true, Name = "WinUltra tray" };
+            var thread = new Thread(TrayThread) { IsBackground = true, Name = "Ostrov tray" };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start(ready);
             ready.WaitOne(5000);
@@ -248,9 +248,9 @@ namespace WinUltra
         public static void Uninstall()
         {
             var answer = System.Windows.Forms.MessageBox.Show(
-                "Remove WinUltra?\n\nIt will stop starting when you sign in, remove its desktop shortcut, and delete its settings, clipboard pins and shelf list. "
-                + "Then you can delete WinUltra.exe yourself.",
-                "WinUltra", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
+                "Odstrániť Ostrov?\n\nPrestane sa spúšťať po prihlásení, zmaže sa odkaz na ploche a jeho nastavenia, pripnuté položky schránky a zoznam na polici. "
+                + "Potom môžeš Ostrov.exe zmazať sám.",
+                "Ostrov", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
             if (answer != System.Windows.Forms.DialogResult.Yes) return;
             SetStartup(false);
             Shortcut.Remove(Shortcut.DesktopLink);
@@ -262,7 +262,7 @@ namespace WinUltra
         static void FinishUninstall()
         {
             try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch (Exception) { }
-            System.Windows.Forms.MessageBox.Show("WinUltra has been removed. You can now delete WinUltra.exe.", "WinUltra",
+            System.Windows.Forms.MessageBox.Show("Ostrov je odstránený. Teraz môžeš zmazať Ostrov.exe.", "Ostrov",
                 System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
             try { Process.Start("explorer.exe", "/select,\"" + ThisExe + "\""); } catch (Exception) { }
         }
@@ -271,7 +271,7 @@ namespace WinUltra
         {
             get
             {
-                try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("WinUltra") != null; }
+                try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("Ostrov") != null; }
                 catch (Exception) { return false; }
             }
         }
@@ -282,8 +282,8 @@ namespace WinUltra
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (on) k.SetValue("WinUltra", "\"" + ThisExeOrInstalled() + "\"");
-                    else if (k.GetValue("WinUltra") != null) k.DeleteValue("WinUltra");
+                    if (on) k.SetValue("Ostrov", "\"" + ThisExeOrInstalled() + "\"");
+                    else if (k.GetValue("Ostrov") != null) k.DeleteValue("Ostrov");
                 }
             }
             catch (Exception ex) { Store.Log("startup: " + ex.Message); }
@@ -298,8 +298,8 @@ namespace WinUltra
         public static void Uninstall()
         {
             var answer = System.Windows.Forms.MessageBox.Show(
-                "Uninstall WinUltra?\n\nIt will stop starting with Windows, remove its shortcuts, and delete its settings, clipboard pins and shelf list.",
-                "WinUltra", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
+                "Uninstall Ostrov?\n\nIt will stop starting with Windows, remove its shortcuts, and delete its settings, clipboard pins and shelf list.",
+                "Ostrov", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question);
             if (answer != System.Windows.Forms.DialogResult.Yes) return;
             SetStartup(false);
             foreach (var link in new[] { DesktopShortcut, StartMenuShortcut })
@@ -355,13 +355,13 @@ namespace WinUltra
             }
             catch (Exception ex)
             {
-                System.Windows.Forms.MessageBox.Show("WinUltra couldn't install itself:\n\n" + ex.Message, "WinUltra",
+                System.Windows.Forms.MessageBox.Show("Ostrov couldn't install itself:\n\n" + ex.Message, "Ostrov",
                     System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
             }
         }
 
-        static string DesktopShortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WinUltra.lnk"); } }
-        static string StartMenuShortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WinUltra.lnk"); } }
+        static string DesktopShortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Ostrov.lnk"); } }
+        static string StartMenuShortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Ostrov.lnk"); } }
 
         // Uses Windows Script Host's shortcut maker, which every Windows 11 PC has.
         static void MakeShortcut(string path)
@@ -375,7 +375,7 @@ namespace WinUltra
                 linkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { InstalledExe });
                 linkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, link, new object[] { InstallDir });
                 linkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { InstalledExe + ",0" });
-                linkType.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { "Open WinUltra" });
+                linkType.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { "Otvoriť Ostrov" });
                 linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
                 Marshal.FinalReleaseComObject(link);
                 Marshal.FinalReleaseComObject(shell);
@@ -398,9 +398,9 @@ namespace WinUltra
 
         public Tray()
         {
-            using (var s = typeof(Tray).Assembly.GetManifestResourceStream("WinUltra.ico"))
+            using (var s = typeof(Tray).Assembly.GetManifestResourceStream("Ostrov.ico"))
                 icon.Icon = new System.Drawing.Icon(s, System.Windows.Forms.SystemInformation.SmallIconSize);
-            icon.Text = "WinUltra";
+            icon.Text = "Ostrov";
 
 #if FRIENDS
             BuildMenu();
@@ -411,12 +411,12 @@ namespace WinUltra
         void BuildMenu()
         {
             var menu = new System.Windows.Forms.ContextMenuStrip();
-            var open = new System.Windows.Forms.ToolStripMenuItem("Open island", null, delegate { App.OpenIsland(); }) { ShortcutKeyDisplayString = "Ctrl+Alt+Space" };
-            var clip =new System.Windows.Forms.ToolStripMenuItem("Clipboard history", null, delegate { App.SetClipboardHistory(!App.Options.ClipboardHistory); });
-            var notes = new System.Windows.Forms.ToolStripMenuItem("Notification pop-ups", null, delegate { App.SetNotifications(!App.Options.Notifications); });
-            var glass = new System.Windows.Forms.ToolStripMenuItem("Frosted glass", null, delegate { App.SetFrostedGlass(!App.Options.FrostedGlass); });
-            var caps = new System.Windows.Forms.ToolStripMenuItem("Caps Lock pop-up", null, delegate { App.SetCapsLock(!App.Options.CapsLock); });
-            var startup = new System.Windows.Forms.ToolStripMenuItem("Start when I sign in", null, delegate { App.SetStartup(!App.StartsWithWindows); });
+            var open = new System.Windows.Forms.ToolStripMenuItem("Otvoriť ostrovček", null, delegate { App.OpenIsland(); }) { ShortcutKeyDisplayString = "Ctrl+Alt+Space" };
+            var clip =new System.Windows.Forms.ToolStripMenuItem("História schránky", null, delegate { App.SetClipboardHistory(!App.Options.ClipboardHistory); });
+            var notes = new System.Windows.Forms.ToolStripMenuItem("Upozornenia v ostrovčeku", null, delegate { App.SetNotifications(!App.Options.Notifications); });
+            var glass = new System.Windows.Forms.ToolStripMenuItem("Matné sklo", null, delegate { App.SetFrostedGlass(!App.Options.FrostedGlass); });
+            var caps = new System.Windows.Forms.ToolStripMenuItem("Upozornenie na Caps Lock", null, delegate { App.SetCapsLock(!App.Options.CapsLock); });
+            var startup = new System.Windows.Forms.ToolStripMenuItem("Spustiť po prihlásení", null, delegate { App.SetStartup(!App.StartsWithWindows); });
             menu.Items.Add(open);
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add(clip);
@@ -425,11 +425,11 @@ namespace WinUltra
             menu.Items.Add(caps);
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add(startup);
-            menu.Items.Add("Settings...", null, delegate { App.ShowSettings(); });
-            menu.Items.Add("Open data folder", null, delegate { App.OpenDataFolder(); });
+            menu.Items.Add("Nastavenia...", null, delegate { App.ShowSettings(); });
+            menu.Items.Add("Otvoriť priečinok s dátami", null, delegate { App.OpenDataFolder(); });
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-            menu.Items.Add("Quit WinUltra", null, delegate { App.Quit(); });
-            menu.Items.Add("Remove WinUltra...", null, delegate { App.Uninstall(); });
+            menu.Items.Add("Ukončiť Ostrov", null, delegate { App.Quit(); });
+            menu.Items.Add("Odstrániť Ostrov...", null, delegate { App.Uninstall(); });
             menu.Opening += delegate
             {
                 clip.Checked = App.Options.ClipboardHistory;
@@ -441,13 +441,13 @@ namespace WinUltra
             icon.ContextMenuStrip = menu;
 #else
             var menu = new System.Windows.Forms.ContextMenuStrip();
-            var open = new System.Windows.Forms.ToolStripMenuItem("Open island", null, delegate { App.OpenIsland(); }) { ShortcutKeyDisplayString = "Ctrl+Alt+Space" };
+            var open = new System.Windows.Forms.ToolStripMenuItem("Otvoriť ostrovček", null, delegate { App.OpenIsland(); }) { ShortcutKeyDisplayString = "Ctrl+Alt+Space" };
             var startup = new System.Windows.Forms.ToolStripMenuItem("Start with Windows", null, delegate { App.SetStartup(!App.StartsWithWindows); });
             menu.Items.Add(open);
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add(startup);
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-            menu.Items.Add("Quit WinUltra", null, delegate { App.Quit(); });
+            menu.Items.Add("Ukončiť Ostrov", null, delegate { App.Quit(); });
             menu.Items.Add("Uninstall...", null, delegate { App.Uninstall(); });
             menu.Opening += delegate { startup.Checked = App.StartsWithWindows; };
             icon.ContextMenuStrip = menu;

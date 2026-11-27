@@ -11,3 +11,6 @@ island-data/
 *.tmp
 Thumbs.db
 desktop.ini
+
+# Built files
+*.exe

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WinUltra: runs with normal user rights only, declares Windows 10/11 and system DPI awareness. -->
+<!-- Ostrov: runs with normal user rights only, declares Windows 10/11 and system DPI awareness. -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="WinUltra.app" type="win32" />
-  <description>WinUltra: a Dynamic Island, a desktop clock and pop-ups for Windows 11</description>
+  <assemblyIdentity version="1.0.0.0" name="Ostrov.app" type="win32" />
+  <description>Ostrov: Dynamic Island pre Windows 11 (podla WinUltra)</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

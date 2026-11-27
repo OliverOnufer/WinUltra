@@ -1,6 +1,6 @@
-// WinUltra: the island. A thin glowing line at the top centre of the main screen that grows into
+﻿// Ostrov: the island. A thin glowing line at the top centre of the main screen that grows into
 // a pill for music, timers, charging, volume and notifications. Hover it (or press Ctrl+Alt+Space)
-// to open Media, Controls, Stats, Clipboard, Shelf and Timer. Started by WinUltra.cs.
+// to open Media, Controls, Stats, Clipboard, Shelf and Timer. Started by Ostrov.cs.
 
 using System;
 using System.Collections.Generic;
@@ -901,7 +901,7 @@ class ShelfItem
 
 static class Store
 {
-    public static readonly string Dir = WinUltra.App.DataDir;
+    public static readonly string Dir = Ostrov.App.DataDir;
     public static string ClipsFile { get { return System.IO.Path.Combine(Dir, "clipboard-pins.json"); } }
     public static string ShelfFile { get { return System.IO.Path.Combine(Dir, "shelf.json"); } }
     public static string ImageDir { get { return System.IO.Path.Combine(Dir, "clip-images"); } }
@@ -1290,8 +1290,8 @@ class Island : Window
     const double LineW = 124, LineH = 6, PillW = 236, PillH = 34, PopW = 340, PopH = 44, NoteW = 392, NoteH = 62;
     const double ExpW = 520, ExpH = 262, WinW = 580, Gap = 5, SmallWinH = 84, BigWinH = ExpH + 40;
     const int TabMedia = 0, TabControls = 1, TabStats = 2, TabClipboard = 3, TabShelf = 4, TabTimer = 5, TabCount = 6;
-    // Build.cmd makes three files that differ only in this number: WinUltra.exe (120 fps, the standard
-    // build), WinUltra-HighFPS.exe (144 fps, for 144 Hz+ screens) and WinUltra-LowFPS.exe (60 fps, for slower PCs).
+    // Build.cmd makes three files that differ only in this number: Ostrov.exe (120 fps, the standard
+    // build), Ostrov-HighFPS.exe (144 fps, for 144 Hz+ screens) and Ostrov-LowFPS.exe (60 fps, for slower PCs).
 #if HIGHFPS
     const int Fps = 144;
 #elif LOWFPS
@@ -1442,7 +1442,7 @@ class Island : Window
 
     public Island()
     {
-        Title = WinUltra.App.IslandTitle;
+        Title = Ostrov.App.IslandTitle;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -1653,7 +1653,7 @@ class Island : Window
         get
         {
 #if FRIENDS
-            return WinUltra.App.Options.FrostedGlass ? 0 : 1;
+            return Ostrov.App.Options.FrostedGlass ? 0 : 1;
 #else
             return 0;
 #endif
@@ -1664,7 +1664,7 @@ class Island : Window
     void CaptureBackdrop()
     {
 #if FRIENDS
-        if (!WinUltra.App.Options.FrostedGlass) { glassBrush.ImageSource = null; return; }
+        if (!Ostrov.App.Options.FrostedGlass) { glassBrush.ImageSource = null; return; }
 #endif
         try
         {
@@ -1699,7 +1699,7 @@ class Island : Window
         fmtCanInclude = Native.RegisterClipboardFormat("CanIncludeInClipboardHistory");
         fmtViewerIgnore = Native.RegisterClipboardFormat("Clipboard Viewer Ignore");
 #if FRIENDS
-        if (WinUltra.App.Options.ClipboardHistory) Native.AddClipboardFormatListener(hwnd);
+        if (Ostrov.App.Options.ClipboardHistory) Native.AddClipboardFormatListener(hwnd);
 #else
         Native.AddClipboardFormatListener(hwnd);
 #endif
@@ -1713,8 +1713,8 @@ class Island : Window
         InitRadios();
         InitPower();
 #if FRIENDS
-        if (WinUltra.App.Options.Notifications) InitNotifications();
-        if (WinUltra.App.Options.CapsLock) SetCapsLockPopup(true);
+        if (Ostrov.App.Options.Notifications) InitNotifications();
+        if (Ostrov.App.Options.CapsLock) SetCapsLockPopup(true);
 #else
         InitNotifications();
 #endif
@@ -1735,7 +1735,7 @@ class Island : Window
     public void OpenFromTray() { OpenPinned(-1); }
 
 #if FRIENDS
-    const string PickerHint = " opens this list";
+    const string PickerHint = " otvorí tento zoznam";
 
     public void SetClipboardHistory(bool on)
     {
@@ -1769,13 +1769,13 @@ class Island : Window
 
     public void SetFrostedGlass(bool on) { if (!on) glassBrush.ImageSource = null; }
 #else
-    const string PickerHint = " pastes from here";
+    const string PickerHint = " vloží odtiaľto";
 #endif
 
     public void ShowWelcome()
     {
-        var p = MakePopup("\uE945", UI.Purple, "WinUltra is running", false);
-        p.Value.Text = "Hover the line";
+        var p = MakePopup("\uE945", UI.Purple, "Ostrov beží", false);
+        p.Value.Text = "Prejdi myšou na čiaru";
         p.Value.Foreground = UI.Dim;
         ShowPopup(p.Root, 380, PopH, 4500, true);
     }
@@ -2228,7 +2228,7 @@ class Island : Window
         if (volumePopupCache == null) volumePopupCache = MakePopup("", UI.Fg, "", true);
         var p = volumePopupCache;
         p.Glyph.Text = muted ? "" : "";
-        p.Value.Text = muted ? "Muted" : ((int)Math.Round(level * 100)).ToString();
+        p.Value.Text = muted ? "Stlmené" : ((int)Math.Round(level * 100)).ToString();
         p.Fill.RenderTransform.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(muted ? 0 : level, 260, Spring.Soft, 0));
         p.Fill.Opacity = muted ? 0.4 : 1;
         ShowPopup(p.Root, PopW, PopH, 1800, false);
@@ -2271,7 +2271,7 @@ class Island : Window
         if (onAc != wasOnAc)
         {
             wasOnAc = onAc;
-            var p = onAc ? MakePopup("", UI.Green, "Charger connected", false) : MakePopup("", UI.Fg, "On battery", false);
+            var p = onAc ? MakePopup("", UI.Green, "Nabíjačka pripojená", false) : MakePopup("", UI.Fg, "Na batérii", false);
             p.Value.Text = batteryPercent >= 0 ? batteryPercent + "%" : "";
             ShowPopup(p.Root, PopW, PopH, 2400, false);
             lowWarned = 101;
@@ -2279,7 +2279,7 @@ class Island : Window
         else if (!onAc && batteryPercent >= 0 && before != batteryPercent && (batteryPercent <= 20 && lowWarned > 20 || batteryPercent <= 10 && lowWarned > 10))
         {
             lowWarned = batteryPercent;
-            var p = MakePopup("", UI.Red, "Battery low", false);
+            var p = MakePopup("", UI.Red, "Slabá batéria", false);
             p.Value.Text = batteryPercent + "%";
             ShowPopup(p.Root, PopW, PopH, 3000, false);
         }
@@ -2321,7 +2321,7 @@ class Island : Window
         }
         if (started != null)
         {
-            var p = camStarted ? MakePopup("", UI.Green, "Camera in use", false) : MakePopup("", UI.Orange, "Microphone in use", false);
+            var p = camStarted ? MakePopup("", UI.Green, "Kamera sa používa", false) : MakePopup("", UI.Orange, "Mikrofón sa používa", false);
             p.Value.Text = started;
             ShowPopup(p.Root, PopW, PopH, 2600, false);
         }
@@ -2381,7 +2381,7 @@ class Island : Window
         }
         catch (Exception) { }
         var p = MakePopup("", UI.Blue, name, false);
-        p.Value.Text = battery.Length > 0 ? battery : "Connected";
+        p.Value.Text = battery.Length > 0 ? battery : "Pripojené";
         ShowPopup(p.Root, PopW, PopH, 2600, false);
     }
 
@@ -2395,7 +2395,7 @@ class Island : Window
         lastBtName = name;
         lastBtAt = DateTime.Now;
         var p = MakePopup("", UI.Dim, name, false);
-        p.Value.Text = "Disconnected";
+        p.Value.Text = "Odpojené";
         p.Value.Foreground = UI.Dim;
         ShowPopup(p.Root, PopW, PopH, 2200, false);
     }
@@ -2435,7 +2435,7 @@ class Island : Window
     {
         bool on = (Native.GetKeyState(0x14) & 1) != 0;
         var p = MakePopup("", on ? UI.Orange : UI.Dim, "Caps Lock", false);
-        p.Value.Text = on ? "On" : "Off";
+        p.Value.Text = on ? "Zapnutý" : "Vypnutý";
         p.Value.Foreground = on ? UI.Orange : UI.Dim;
         ShowPopup(p.Root, 250, PopH, 1400, false);
     }
@@ -2466,7 +2466,7 @@ class Island : Window
         if (noteTimer.Interval != interval) noteTimer.Interval = interval;
         if (listener == null || notePolling || hidden) return;
 #if FRIENDS
-        if (!WinUltra.App.Options.Notifications) return;
+        if (!Ostrov.App.Options.Notifications) return;
 #endif
         notePolling = true;
         try
@@ -2522,7 +2522,7 @@ class Island : Window
             logo = bi;
         }
         catch (Exception) { }
-        if (string.IsNullOrEmpty(head)) head = "New notification";
+        if (string.IsNullOrEmpty(head)) head = "Nové upozornenie";
 
         var g = UI.Columns(UI.Px(38), UI.Star);
         g.Margin = new Thickness(14, 0, 22, 0);
@@ -2555,7 +2555,7 @@ class Island : Window
         // Tab bar: icons, with the name shown only on the open tab.
         var bar = UI.Columns(UI.Star, UI.Auto);
         var tabs = new StackPanel { Orientation = Orientation.Horizontal };
-        string[] names = { "Media", "Controls", "Stats", "Clipboard", "Shelf", "Timer" };
+        string[] names = { "Hudba", "Ovládanie", "Systém", "Schránka", "Polica", "Časovač" };
         string[] glyphs = { "", "", "", "", "", ClockGlyph };
         for (int i = 0; i < TabCount; i++)
         {
@@ -2649,7 +2649,7 @@ class Island : Window
 
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         mediaApp = UI.Text("", 11.5, UI.Dim, FontWeights.SemiBold);
-        mediaTitle = UI.Text("Nothing playing", 18, UI.Fg, FontWeights.SemiBold);
+        mediaTitle = UI.Text("Nič nehrá", 18, UI.Fg, FontWeights.SemiBold);
         mediaTitle.Margin = new Thickness(0, 2, 0, 0);
         mediaArtist = UI.Text("", 13.5, UI.Dim, FontWeights.Normal);
         info.Children.Add(mediaApp);
@@ -2687,7 +2687,7 @@ class Island : Window
     {
         if (!built) return;
         mediaApp.Text = appName ?? "";
-        mediaTitle.Text = title ?? "Nothing playing";
+        mediaTitle.Text = title ?? "Nič nehrá";
         mediaArtist.Text = artist ?? "";
         playGlyph.Text = playing ? "" : "";
         if (artwork != null) { artBig.Background = new ImageBrush(artwork) { Stretch = Stretch.UniformToFill }; artBig.Child = null; }
@@ -2733,8 +2733,8 @@ class Island : Window
         grid.RowDefinitions.Add(new RowDefinition { Height = UI.Star });
         wifiTile = Tile("\uE701", "Wi-Fi", delegate { ToggleRadio(wifi); });
         btTile = Tile("\uE702", "Bluetooth", delegate { ToggleRadio(bluetooth); });
-        nightTile = Tile("\uE708", "Night light", ToggleNightLight);
-        muteTile = Tile("\uE74F", "Mute", delegate { if (volume.Available) { volume.Muted = !volume.Muted; SetVolumeGlyph(volume.Level, volume.Muted); } });
+        nightTile = Tile("\uE708", "Nočné svetlo", ToggleNightLight);
+        muteTile = Tile("\uE74F", "Stlmiť", delegate { if (volume.Available) { volume.Muted = !volume.Muted; SetVolumeGlyph(volume.Level, volume.Muted); } });
         grid.Children.Add(UI.Row(UI.At(wifiTile, 0), 0));
         grid.Children.Add(UI.Row(UI.At(btTile, 2), 0));
         grid.Children.Add(UI.Row(UI.At(nightTile, 0), 2));
@@ -2760,7 +2760,7 @@ class Island : Window
         g.Children.Add(UI.Row(badge, 0));
         var words = new StackPanel();
         words.Children.Add(UI.Text(label, 12.8, UI.Fg, FontWeights.SemiBold));
-        var state = UI.Text("Off", 11.2, UI.Dim, FontWeights.Normal);
+        var state = UI.Text("Vypnuté", 11.2, UI.Dim, FontWeights.Normal);
         words.Children.Add(state);
         g.Children.Add(UI.Row(words, 1));
         var b = UI.Button(g, 0, 0, 22, UI.Card, click);
@@ -2775,7 +2775,7 @@ class Island : Window
     {
         var parts = (Tuple<Border, TextBlock>)tile.Tag;
         parts.Item1.Background = state == 1 ? onColor : UI.B("#2EFFFFFF");
-        parts.Item2.Text = state < 0 ? "Not available" : state == 1 ? "On" : "Off";
+        parts.Item2.Text = state < 0 ? "Nedostupné" : state == 1 ? "Zapnuté" : "Vypnuté";
         tile.Background = state == 1 ? UI.B("#24FFFFFF") : UI.Card;
         tile.Opacity = state < 0 ? 0.45 : 1;
     }
@@ -2802,10 +2802,10 @@ class Island : Window
         gpuValue.Tag = gpuTemp;
         page.Children.Add(UI.At(GraphCard("GPU", gpuValue, gpuTemp, gpuGraph), 2));
         netUp = UI.Text("", 11.2, UI.Dim, FontWeights.Normal);
-        page.Children.Add(UI.At(GraphCard("Network", netDown, netUp, netGraph, true), 4));
+        page.Children.Add(UI.At(GraphCard("Sieť", netDown, netUp, netGraph, true), 4));
 
         var b = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-        b.Children.Add(UI.Text("Battery", 12, UI.Dim, FontWeights.SemiBold));
+        b.Children.Add(UI.Text("Batéria", 12, UI.Dim, FontWeights.SemiBold));
         battBig = UI.Text("–", 20, UI.Fg, FontWeights.Light);
         b.Children.Add(battBig);
         battStatus = UI.Text("", 12, UI.Dim, FontWeights.Normal);
@@ -2863,8 +2863,8 @@ class Island : Window
         if (!built) return;
         batteryLabel.Text = batteryPercent < 0 ? "" : batteryPercent + "%" + (onAc ? "  ⚡" : "");
         batteryLabel.Foreground = onAc ? UI.Green : (batteryPercent >= 0 && batteryPercent <= 20 ? UI.Red : UI.Dim);
-        battBig.Text = batteryPercent < 0 ? "No battery" : batteryPercent + "%";
-        battStatus.Text = !onAc ? "On battery" : charging ? "Charging" : "Plugged in";
+        battBig.Text = batteryPercent < 0 ? "Bez batérie" : batteryPercent + "%";
+        battStatus.Text = !onAc ? "Na batérii" : charging ? "Nabíja sa" : "Pripojené";
         var color = batteryPercent >= 0 && batteryPercent <= 20 && !onAc ? UI.Red : UI.Green;
         battFill.Background = color;
         double full = Math.Max(0, ((FrameworkElement)battFill.Parent).ActualWidth);
@@ -3119,11 +3119,11 @@ class Island : Window
         page.RowDefinitions.Add(new RowDefinition { Height = UI.Star });
         var head = UI.Columns(UI.Auto, UI.Star, UI.Auto);
         head.Margin = new Thickness(4, 0, 0, 8);
-        head.Children.Add(UI.At(UI.Text("Recently copied", 13, UI.Fg, FontWeights.SemiBold), 0));
+        head.Children.Add(UI.At(UI.Text("Naposledy skopírované", 13, UI.Fg, FontWeights.SemiBold), 0));
         clipCount = UI.Text("", 12, UI.Dim, FontWeights.Normal);
         clipCount.Margin = new Thickness(8, 0, 0, 0);
         head.Children.Add(UI.At(clipCount, 1));
-        var clear = UI.Text("Clear unpinned", 12, UI.Fg, FontWeights.SemiBold);
+        var clear = UI.Text("Vymazať nepripnuté", 12, UI.Fg, FontWeights.SemiBold);
         clear.Margin = new Thickness(10, 0, 10, 0);
         head.Children.Add(UI.At(UI.Button(clear, 0, 26, 13, UI.Card, delegate { clips.RemoveAll(c => !c.Pinned); RenderClips(); }), 2));
         page.Children.Add(UI.Row(head, 0));
@@ -3234,10 +3234,10 @@ class Island : Window
     {
         if (!built) return;
         clipList.Children.Clear();
-        clipCount.Text = (clips.Count == 0 ? "" : clips.Count + (clips.Count == 1 ? " item" : " items") + "   ") + (pickerKeys.Length > 0 ? pickerKeys + PickerHint : "");
+        clipCount.Text = (clips.Count == 0 ? "" : clips.Count + (clips.Count == 1 ? " položka" : clips.Count < 5 ? " položky" : " položiek") + "   ") + (pickerKeys.Length > 0 ? pickerKeys + PickerHint : "");
         if (clips.Count == 0)
         {
-            var empty = UI.Text("Copy some text or an image and it shows up here.", 13, UI.Dim, FontWeights.Normal);
+            var empty = UI.Text("Skopíruj text alebo obrázok a objaví sa tu.", 13, UI.Dim, FontWeights.Normal);
             empty.Margin = new Thickness(4, 30, 0, 0);
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             clipList.Children.Add(empty);
@@ -3289,8 +3289,8 @@ class Island : Window
 #if FRIENDS
             if (pickerMode)
             {
-                var copied = MakePopup("\uE8FB", UI.Green, "Copied", false);
-                copied.Value.Text = "Press Ctrl+V";
+                var copied = MakePopup("\uE8FB", UI.Green, "Skopírované", false);
+                copied.Value.Text = "Stlač Ctrl+V";
                 copied.Value.Foreground = UI.Dim;
                 Collapse();
                 ShowPopup(copied.Root, 300, PopH, 1800, false);
@@ -3310,7 +3310,7 @@ class Island : Window
                 return;
             }
 #endif
-            var p = MakePopup("", UI.Green, "Copied", false);
+            var p = MakePopup("", UI.Green, "Skopírované", false);
             Collapse();
             ShowPopup(p.Root, 200, PopH, 1200, false);
         }
@@ -3385,8 +3385,8 @@ class Island : Window
         page.RowDefinitions.Add(new RowDefinition { Height = UI.Star });
         var head = UI.Columns(UI.Auto, UI.Star);
         head.Margin = new Thickness(4, 0, 0, 8);
-        head.Children.Add(UI.At(UI.Text("Shelf", 13, UI.Fg, FontWeights.SemiBold), 0));
-        var hint = UI.Text("Drag a file out to use it. Pin files, folders or apps to keep them as launchers.", 12, UI.Dim, FontWeights.Normal);
+        head.Children.Add(UI.At(UI.Text("Polica", 13, UI.Fg, FontWeights.SemiBold), 0));
+        var hint = UI.Text("Súbor vytiahneš myšou. Pripnuté ostanú po ruke.", 12, UI.Dim, FontWeights.Normal);
         hint.Margin = new Thickness(10, 0, 0, 0);
         head.Children.Add(UI.At(hint, 1));
         page.Children.Add(UI.Row(head, 0));
@@ -3457,7 +3457,7 @@ class Island : Window
             };
             var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             s.Children.Add(UI.Icon("", 28, UI.Dim));
-            var t = UI.Text("Drop files, folders or apps here", 14, UI.Dim, FontWeights.SemiBold);
+            var t = UI.Text("Sem pusti súbory, priečinky alebo appky", 14, UI.Dim, FontWeights.SemiBold);
             t.HorizontalAlignment = HorizontalAlignment.Center;
             t.Margin = new Thickness(0, 8, 0, 0);
             s.Children.Add(t);
@@ -3497,7 +3497,7 @@ class Island : Window
         unpin.VerticalAlignment = VerticalAlignment.Top;
         unpin.Margin = new Thickness(0, -6, -2, 0);
         unpin.Visibility = Visibility.Hidden;
-        unpin.ToolTip = "Unpin";
+        unpin.ToolTip = "Odopnúť";
         g.Children.Add(unpin);
         var tile = new Border { Child = g, Background = UI.Card, BorderBrush = UI.Rim, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(4, 10, 4, 8), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, ToolTip = item.Path };
         tile.MouseEnter += delegate { unpin.Visibility = Visibility.Visible; };
@@ -3515,7 +3515,7 @@ class Island : Window
         row.Children.Add(UI.At(icon, 0));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
         text.Children.Add(UI.Text(System.IO.Path.GetFileName(item.Path.TrimEnd('\\')), 13, there ? UI.Fg : UI.Dim, FontWeights.SemiBold));
-        text.Children.Add(UI.Text(there ? System.IO.Path.GetDirectoryName(item.Path) : "Missing: moved or deleted", 11, there ? UI.Dim : UI.Red, FontWeights.Normal));
+        text.Children.Add(UI.Text(there ? System.IO.Path.GetDirectoryName(item.Path) : "Chýba: presunuté alebo zmazané", 11, there ? UI.Dim : UI.Red, FontWeights.Normal));
         row.Children.Add(UI.At(text, 1));
 
         // Quick actions appear while the mouse is on the row.
@@ -3523,14 +3523,14 @@ class Island : Window
         if (there)
         {
             string path = item.Path;
-            actions.Children.Add(ActionButton("", "Copy path", b => { Clipboard.SetText(path); Done(b); }));
-            actions.Children.Add(ActionButton("", "Show in folder", b => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch (Exception) { } }));
+            actions.Children.Add(ActionButton("", "Kopírovať cestu", b => { Clipboard.SetText(path); Done(b); }));
+            actions.Children.Add(ActionButton("", "Ukázať v priečinku", b => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch (Exception) { } }));
             actions.Children.Add(ActionButton("", "Zip", b => ZipItem(path, b)));
-            if (IsImage(path)) actions.Children.Add(ActionButton("", "Make a smaller copy", b => ShrinkImage(path, b)));
+            if (IsImage(path)) actions.Children.Add(ActionButton("", "Zmenšená kópia", b => ShrinkImage(path, b)));
         }
         row.Children.Add(UI.At(actions, 2));
         var pin = UI.Button(UI.Icon("", 13, UI.Dim), 30, 30, 15, null, delegate { item.Pinned = true; SaveShelf(); RenderShelf(); });
-        pin.ToolTip = "Pin as a launcher";
+        pin.ToolTip = "Pripnúť";
         row.Children.Add(UI.At(pin, 3));
         row.Children.Add(UI.At(UI.Button(UI.Icon("", 12, UI.Dim), 30, 30, 15, null, delegate { shelf.Remove(item); SaveShelf(); RenderShelf(); }), 4));
         var card = new Border { Child = row, Background = UI.Card, BorderBrush = UI.Rim, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(8, 5, 6, 5), Margin = new Thickness(0, 0, 0, 6), Cursor = there ? Cursors.SizeAll : Cursors.Arrow };
@@ -3706,24 +3706,24 @@ class Island : Window
         customLabel.TextAlignment = TextAlignment.Center;
         custom.Children.Add(customLabel);
         custom.Children.Add(Pad(UI.Button(UI.Icon("", 11, UI.Fg), 28, 28, 14, UI.Card, delegate { customMinutes = Math.Min(600, customMinutes + (customMinutes >= 10 ? 5 : 1)); RenderTimer(); })));
-        custom.Children.Add(Pad(UI.Button(Centered(UI.Text("Start", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Orange, delegate { StartTimer(customMinutes); })));
+        custom.Children.Add(Pad(UI.Button(Centered(UI.Text("Štart", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Orange, delegate { StartTimer(customMinutes); })));
         t.Children.Add(custom);
         var tControls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
-        timerPauseLabel = UI.Text("Pause", 12, UI.Fg, FontWeights.SemiBold);
+        timerPauseLabel = UI.Text("Pauza", 12, UI.Fg, FontWeights.SemiBold);
         tControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Focus 25", 12, UI.Fg, FontWeights.SemiBold)), 78, 28, 14, UI.Purple, StartFocus)));
         tControls.Children.Add(Pad(UI.Button(Centered(timerPauseLabel), 72, 28, 14, UI.Card, PauseTimer)));
-        tControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Cancel", 12, UI.Fg, FontWeights.SemiBold)), 72, 28, 14, UI.Card, CancelTimer)));
+        tControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Zrušiť", 12, UI.Fg, FontWeights.SemiBold)), 72, 28, 14, UI.Card, CancelTimer)));
         t.Children.Add(tControls);
         page.Children.Add(UI.At(UI.Panel(t, new Thickness(8)), 0));
 
         var w = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        w.Children.Add(Centered(UI.Text("Stopwatch", 12, UI.Dim, FontWeights.SemiBold)));
+        w.Children.Add(Centered(UI.Text("Stopky", 12, UI.Dim, FontWeights.SemiBold)));
         swText = UI.Text("0:00.0", 30, UI.Fg, FontWeights.Light);
         swText.HorizontalAlignment = HorizontalAlignment.Center;
         swText.FontFeatures();
         w.Children.Add(swText);
         var wControls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
-        swStartLabel = UI.Text("Start", 12, UI.Fg, FontWeights.SemiBold);
+        swStartLabel = UI.Text("Štart", 12, UI.Fg, FontWeights.SemiBold);
         wControls.Children.Add(Pad(UI.Button(Centered(swStartLabel), 66, 28, 14, UI.Green, delegate
         {
             if (stopwatch.IsRunning) stopwatch.Stop(); else stopwatch.Start();
@@ -3731,7 +3731,7 @@ class Island : Window
             UpdateTickRate();
             UpdateCollapsed();
         })));
-        wControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Reset", 12, UI.Fg, FontWeights.SemiBold)), 66, 28, 14, UI.Card, delegate { stopwatch.Reset(); RenderTimer(); UpdateTickRate(); UpdateCollapsed(); })));
+        wControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Vynuluj", 12, UI.Fg, FontWeights.SemiBold)), 66, 28, 14, UI.Card, delegate { stopwatch.Reset(); RenderTimer(); UpdateTickRate(); UpdateCollapsed(); })));
         w.Children.Add(wControls);
         page.Children.Add(UI.At(UI.Panel(w, new Thickness(8)), 2));
         return page;
@@ -3784,11 +3784,11 @@ class Island : Window
         if (!built) return;
         timerText.Text = timerRunning ? Format(TimerLeft()) : Format(TimeSpan.FromMinutes(customMinutes));
         timerText.Foreground = timerRunning ? (focusMode ? UI.Purple : UI.Orange) : UI.Fg;
-        timerPauseLabel.Text = timerPaused ? "Resume" : "Pause";
+        timerPauseLabel.Text = timerPaused ? "Pokračuj" : "Pauza";
         customLabel.Text = customMinutes + " min";
         var e = stopwatch.Elapsed;
         swText.Text = string.Format("{0}:{1:00}.{2}", (int)e.TotalMinutes, e.Seconds, e.Milliseconds / 100);
-        swStartLabel.Text = stopwatch.IsRunning ? "Stop" : "Start";
+        swStartLabel.Text = stopwatch.IsRunning ? "Zastav" : "Štart";
     }
 
     // The tick only runs while something on screen needs it: a timer, the stopwatch, or the song position.
@@ -3828,7 +3828,7 @@ class Island : Window
         catch (Exception) { SystemSounds.Exclamation.Play(); }
         RenderTimer();
         if (mode == Mode.Expanded) { SelectTab(TabTimer); return; }
-        var p = wasFocus ? MakePopup("\uE708", UI.Purple, "Focus done", false) : MakePopup(ClockGlyph, UI.Orange, "Timer done", false);
+        var p = wasFocus ? MakePopup("\uE708", UI.Purple, "Focus skončil", false) : MakePopup(ClockGlyph, UI.Orange, "Časovač skončil", false);
         p.Value.Text = "";
         ShowPopup(p.Root, 240, PopH, 6000, true);
     }

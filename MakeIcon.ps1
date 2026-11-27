@@ -1,4 +1,4 @@
-# Draws WinUltra.ico: a dark glass tile with the island's glowing pill and a floating bar.
+# Draws Ostrov.ico: a dark glass tile with the island's glowing pill and a floating bar.
 # Run: powershell -NoProfile -File MakeIcon.ps1
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -75,7 +75,7 @@ foreach ($n in $sizes) {
     $bmp = Draw $n
     $ms = New-Object System.IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-    if ($n -eq 256) { $bmp.Save((Join-Path $dir 'WinUltra.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
+    if ($n -eq 256) { $bmp.Save((Join-Path $dir 'Ostrov.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
     $bmp.Dispose()
     $images += , $ms.ToArray()
 }
@@ -95,5 +95,5 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($img in $images) { $w.Write($img) }
 $w.Flush()
-[System.IO.File]::WriteAllBytes((Join-Path $dir 'WinUltra.ico'), $out.ToArray())
-"WinUltra.ico written ($($sizes -join ', ') px)"
+[System.IO.File]::WriteAllBytes((Join-Path $dir 'Ostrov.ico'), $out.ToArray())
+"Ostrov.ico written ($($sizes -join ', ') px)"
