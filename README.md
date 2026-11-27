@@ -48,7 +48,7 @@ Ostrov nemá vlastný Google účet, prihlasuješ sa svojím vlastným prístupo
 
 1. V [Google Cloud Console](https://console.cloud.google.com/) vytvor projekt, napríklad „Ostrov“.
 2. **APIs & Services → Library**: zapni **Google Calendar API** a **Google Tasks API**.
-3. **Google Auth Platform → Branding**: vyplň názov a svoj e-mail. **Audience**: External a v Test users pridaj svoj Gmail. Potom **Publish app**, inak ťa Google každých 7 dní odhlási. Hláška „Google túto aplikáciu neoveril“ pri prihlásení je pri vlastnom projekte v poriadku (Rozšírené → Pokračovať).
+3. **Google Auth Platform → Branding**: vyplň App name, User support email a úplne dole Developer contact information (logo a odkazy nechaj prázdne). **Audience**: External a v **Test users** pridaj svoj Gmail. Aplikácia ostane v stave **Testing**. Na **Publish app** by Google chcel vlastnú webstránku a zásady ochrany súkromia. V stave Testing ťa Google asi raz za 7 dní odhlási: karta Dnes to oznámi a stačí znova kliknúť Prihlásiť sa cez Google. Hláška „Google túto aplikáciu neoveril“ pri prihlásení je pri vlastnom projekte v poriadku (Rozšírené → Pokračovať).
 4. **Clients → Create client → Desktop app**. Client ID a Client secret vlož do Nastavenia → Google a klikni **Prihlásiť sa cez Google**.
 
 Prístupy: čítanie kalendárov, čítanie a odškrtávanie úloh, tvoj e-mail (aby bolo vidno, kto je prihlásený). Client secret a prihlasovací token sú v `google.dat`, zašifrované cez Windows (DPAPI) len pre tvoj účet vo Windows. **Odhlásiť** token zmaže aj u Googlu.

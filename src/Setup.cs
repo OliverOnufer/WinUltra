@@ -217,8 +217,9 @@ namespace Ostrov
             flow.Controls.Add(Heading("Raz na začiatok: vlastný prístup v Google Cloud (zadarmo)"));
             flow.Controls.Add(Note("1. V Google Cloud Console vytvor projekt (napr. „Ostrov“).\n"
                 + "2. APIs & Services → Library: zapni Google Calendar API a Google Tasks API.\n"
-                + "3. Google Auth Platform → Branding: vyplň názov aplikácie a svoj e-mail. Audience: External a v Test users pridaj svoj Gmail. "
-                + "Potom daj Publish app, inak ťa Google každý týždeň odhlási (upozornenie „neoverená aplikácia“ pri prihlásení je v poriadku).\n"
+                + "3. Google Auth Platform → Branding: vyplň App name, User support email a dole Developer contact information (logo a odkazy nechaj prázdne). "
+                + "Audience: External a v Test users pridaj svoj Gmail. Aplikáciu nechaj v stave Testing (Publish app netreba). "
+                + "Google ťa potom asi raz za 7 dní odhlási, vtedy sa tu len znova prihlásiš. Upozornenie „neoverená aplikácia“ pri prihlásení je v poriadku (Rozšírené → Pokračovať).\n"
                 + "4. Clients → Create client → typ Desktop app. Skopíruj Client ID a Client secret sem."));
             var console = new LinkLabel { Text = "Otvoriť Google Cloud Console", AutoSize = true, Margin = new Padding(0, 0, 0, 6) };
             console.LinkClicked += delegate { try { System.Diagnostics.Process.Start("https://console.cloud.google.com/apis/credentials"); } catch (Exception ex) { Store.Log("open console: " + ex.Message); } };
