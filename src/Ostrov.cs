@@ -11,7 +11,7 @@
 // FRIENDS is the older self-installing variant and is not part of the published build.
 //
 // Extra command lines:
-//   Ostrov.exe --open N                opens island tab N (0 Media, 1 Controls, 2 Stats, 3 Clipboard, 4 Shelf, 5 Timer)
+//   Ostrov.exe --open N                opens island tab N (0 Media, 1 Controls, 2 Stats, 3 Clipboard, 4 Shelf, 5 Timer, 6 Claude, 7 Dnes)
 //   Ostrov.exe --selftest out.txt      checks media, volume, brightness, radios, sensors and notifications
 
 using System;
@@ -35,7 +35,9 @@ using Microsoft.Win32;
 
 namespace Ostrov
 {
-    // What the tray menu switches on and off, saved in %LOCALAPPDATA%\Ostrov\settings.txt.
+    // Everything the settings window and tray menu switch, saved as %LOCALAPPDATA%\Ostrov\settings.json.
+    // Every public field is saved by name, so a new option only needs a field here (and a clamp in Clean).
+    // An older settings.txt (key=value lines) is read once and replaced by settings.json.
     class Options
     {
         public bool ShortcutsMade;
@@ -51,9 +53,21 @@ namespace Ostrov
         public bool AutoCycle = true;
         public string TimerPresets = "1, 5, 10, 25";
         public bool ClaudeCode = true, ClaudeLimits = true;
+        public bool ClipForgetSecrets = true;        // copies that look like a password or key vanish after a minute
+        public bool ClaudeApprove = false;           // allow or deny Claude Code's permission requests from the island
+        public int ClaudeApproveSeconds = 45;        // how long the island holds a request before the terminal asks
+        public string ClaudeToken = "";              // the secret the approval hook sends, made on first run
+        public bool UpdateCheck = false;             // once a day, ask GitHub for the newest release
+        public string UpdateRepo = "Gxmi2006/WinUltra";
+        public string UpdateSeen = "";               // the newest release already announced
+        public string UpdateCheckedDay = "";
+        public string UpdateUrl = "";                // a new release not opened yet (shown in the tray menu)
+        public bool CalendarReminders = true;        // a pop-up before Google Calendar events
+        public int CalendarReminderMinutes = 10;
 #endif
 
-        static string FilePath { get { return Path.Combine(App.DataDir, "settings.txt"); } }
+        static string FilePath { get { return Path.Combine(App.DataDir, "settings.json"); } }
+        static string OldFilePath { get { return Path.Combine(App.DataDir, "settings.txt"); } }
 
         static int Num(string s, int fallback, int min, int max)
         {
@@ -61,12 +75,65 @@ namespace Ostrov
             return int.TryParse(s, out n) ? Math.Max(min, Math.Min(max, n)) : fallback;
         }
 
+        static int Clamp(int v, int min, int max) { return Math.Max(min, Math.Min(max, v)); }
+
         public static Options Load()
+        {
+            Options o = null;
+            if (File.Exists(FilePath))
+            {
+                try { o = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Options>(File.ReadAllText(FilePath, System.Text.Encoding.UTF8)); }
+                catch (Exception ex) { Store.Log("settings.json: " + ex.Message); }
+            }
+            bool migrated = false;
+            if (o == null && File.Exists(OldFilePath)) { o = LoadOld(); migrated = true; }
+            if (o == null) o = new Options();
+            o.Clean();
+            if (migrated)
+            {
+                o.Save();
+                try { File.Move(OldFilePath, OldFilePath + ".old"); } catch (Exception ex) { Store.Log("settings.txt: " + ex.Message); }
+            }
+            return o;
+        }
+
+        // Keeps every value in its range, whatever the file said.
+        void Clean()
+        {
+#if FRIENDS
+            if (string.IsNullOrEmpty(OpenKey)) OpenKey = "Ctrl+Alt+Space";
+            if (string.IsNullOrEmpty(HideKey)) HideKey = "Ctrl+Alt+H";
+            if (string.IsNullOrEmpty(Monitor)) Monitor = "primary";
+            if (string.IsNullOrEmpty(TimerPresets)) TimerPresets = "1, 5, 10, 25";
+            if (GameExes == null) GameExes = "";
+            FocusMinutes = Clamp(FocusMinutes, 1, 180);
+            BreakMinutes = Clamp(BreakMinutes, 1, 60);
+            LongBreakMinutes = Clamp(LongBreakMinutes, 1, 90);
+            LongBreakEvery = Clamp(LongBreakEvery, 2, 12);
+            CalendarReminderMinutes = Clamp(CalendarReminderMinutes, 1, 60);
+            ClaudeApproveSeconds = Clamp(ClaudeApproveSeconds, 10, 110);    // the hook itself gives up after 120 s
+            if (string.IsNullOrEmpty(ClaudeToken) || ClaudeToken.Length < 16) ClaudeToken = NewToken();
+            if (string.IsNullOrEmpty(UpdateRepo)) UpdateRepo = "Gxmi2006/WinUltra";
+            if (UpdateSeen == null) UpdateSeen = "";
+            if (UpdateCheckedDay == null) UpdateCheckedDay = "";
+            if (UpdateUrl == null) UpdateUrl = "";
+#endif
+        }
+
+        static string NewToken()
+        {
+            var bytes = new byte[18];
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+            return Convert.ToBase64String(bytes).Replace('+', 'A').Replace('/', 'B');
+        }
+
+        // The settings.txt of older versions.
+        static Options LoadOld()
         {
             var o = new Options();
             try
             {
-                foreach (var line in File.ReadAllLines(FilePath))
+                foreach (var line in File.ReadAllLines(OldFilePath))
                 {
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
@@ -96,7 +163,7 @@ namespace Ostrov
 #endif
                 }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Store.Log("settings.txt: " + ex.Message); }
             return o;
         }
 
@@ -117,24 +184,18 @@ namespace Ostrov
         }
 #endif
 
+        // The tray thread and the island's thread both save, so one at a time.
+        static readonly object saveGate = new object();
+
         public void Save()
         {
-            try
+            lock (saveGate)
             {
-                Directory.CreateDirectory(App.DataDir);
 #if FRIENDS
-                File.WriteAllLines(FilePath, new[] { "clipboard=" + (ClipboardHistory ? 1 : 0), "notifications=" + (Notifications ? 1 : 0),
-                    "glass=" + (FrostedGlass ? 1 : 0), "capslock=" + (CapsLock ? 1 : 0), "setup=" + (SetupDone ? 1 : 0),
-                    "openkey=" + OpenKey, "hidekey=" + HideKey, "hidden=" + (UserHidden ? 1 : 0),
-                    "gamemode=" + (GameMode ? 1 : 0), "games=" + GameExes.Replace("\r", "").Replace("\n", ";"), "monitor=" + Monitor,
-                    "focus=" + FocusMinutes, "break=" + BreakMinutes, "longbreak=" + LongBreakMinutes, "longevery=" + LongBreakEvery,
-                    "autocycle=" + (AutoCycle ? 1 : 0), "presets=" + TimerPresets,
-                    "claudecode=" + (ClaudeCode ? 1 : 0), "claudelimits=" + (ClaudeLimits ? 1 : 0) });
-#else
-                File.WriteAllLines(FilePath, new[] { "shortcuts=" + (ShortcutsMade ? 1 : 0) });
+                GameExes = (GameExes ?? "").Replace("\r", "").Replace("\n", ";");
 #endif
+                Store.Save(FilePath, this);
             }
-            catch (Exception) { }
         }
     }
 
@@ -282,6 +343,7 @@ namespace Ostrov
         public static void SetCapsLock(bool on) { Options.CapsLock = on; Options.Save(); OnIsland(delegate { island.SetCapsLockPopup(on); }); }
 
         public static void SetUserHidden(bool on) { OnIsland(delegate { island.SetUserHidden(on); }); }
+        public static void GoogleChanged() { OnIsland(delegate { island.GoogleChanged(); }); }
         public static void SetMonitor(string m) { Options.Monitor = m; Options.Save(); OnIsland(delegate { island.PlaceOnScreen(true); }); }
 
         // Runs on the island's thread and waits for the answer (the tray and settings live on another thread).
@@ -334,7 +396,7 @@ namespace Ostrov
         // After the island has closed: delete the data folder and show the exe so it can be deleted.
         static void FinishUninstall()
         {
-            try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch (Exception) { }
+            try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch (Exception ex) { Store.Log("uninstall data: " + ex.Message); }
             System.Windows.Forms.MessageBox.Show("Ostrov je odstránený. Teraz môžeš zmazať Ostrov.exe.", "Ostrov",
                 System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
             try { Process.Start("explorer.exe", "/select,\"" + ThisExe + "\""); } catch (Exception) { }
@@ -493,6 +555,14 @@ namespace Ostrov
             var hide = new System.Windows.Forms.ToolStripMenuItem("Skryť ostrovček", null, delegate { App.SetUserHidden(!App.Options.UserHidden); });
             var games = new System.Windows.Forms.ToolStripMenuItem("Skrývať pri hrách", null, delegate { App.Options.GameMode = !App.Options.GameMode; App.Options.Save(); });
             var monitor = new System.Windows.Forms.ToolStripMenuItem("Monitor");
+            var update = new System.Windows.Forms.ToolStripMenuItem("Nová verzia na GitHube…", null, delegate
+            {
+                string url = App.Options.UpdateUrl;
+                App.Options.UpdateUrl = "";
+                App.Options.Save();
+                if (url.StartsWith("https://github.com/")) try { Process.Start(url); } catch (Exception ex) { Store.Log("open update: " + ex.Message); }
+            });
+            menu.Items.Add(update);
             menu.Items.Add(open);
             menu.Items.Add(hide);
             menu.Items.Add(games);
@@ -514,6 +584,7 @@ namespace Ostrov
                 open.ShortcutKeyDisplayString = App.Options.OpenKey;
                 hide.ShortcutKeyDisplayString = App.Options.HideKey;
                 hide.Checked = App.Options.UserHidden;
+                update.Visible = App.Options.UpdateUrl.Length > 0;
                 games.Checked = App.Options.GameMode;
                 monitor.DropDownItems.Clear();
                 var choices = new System.Collections.Generic.List<Tuple<string, string>> { Tuple.Create("primary", "Hlavný monitor"), Tuple.Create("mouse", "Ide za myšou") };

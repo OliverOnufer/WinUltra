@@ -2,9 +2,9 @@
 //   - a hotkey and tray item that hide or show the island by hand (remembered across restarts)
 //   - game mode: the island and every pop-up stay away while a game is in front, even a windowed one
 //   - which screen the island sits on: the main one, the one with the mouse, or one picked by hand
-//   - Pomodoro: focus, short break, long break every few blocks, and a count of today's blocks
-//   - Claude: what each Claude Code session is doing (from its hooks, sent to 127.0.0.1 only)
-//     and the plan's usage limits (read by the person's own claude-limits.py script)
+//   - Pomodoro: focus, short break, long break every few blocks, and focus blocks per day (last 7 days shown)
+//   - a running timer carries on after Ostrov or the PC restarts
+//   (the Claude tab is in Claude.cs)
 
 using System;
 using System.Collections;
@@ -98,6 +98,9 @@ partial class Island
     void InitExtras()
     {
         LoadPomodoro();
+        RestoreTimer();
+        StartUpdateCheck();
+        StartGoogle();
         Poll();    // hidden by hand last time, or a game already in front: hide at once
         StartClaude();
     }
@@ -111,8 +114,10 @@ partial class Island
         FillPresets();
         RenderTimer();
         StartClaude();
+        CheckForUpdate();
         UpdateCollapsed();
         if (built && tab == TabClaude) RenderClaude();
+        if (built && tab == TabClipboard) RenderClips();
     }
 
     // ---------------------------------------------------------------- hotkeys
@@ -235,9 +240,7 @@ partial class Island
         double k = DeviceScale();
         area = new Rect(s.Bounds.X / k, s.Bounds.Y / k, s.Bounds.Width / k, s.Bounds.Height / k);
         areaDevice = s.DeviceName;
-#if !HIGHFPS && !LOWFPS
         Fps = Display.Cached = Display.RefreshRate(s.DeviceName);
-#endif
         Top = area.Top;
         Left = area.Left + (area.Width - Width) / 2;
     }
@@ -252,32 +255,104 @@ partial class Island
 
     enum PomoPhase { None, Focus, Break }
     PomoPhase pomoPhase;
-    int pomoBlock, pomoToday;
-    string pomoDay = "";
-    TextBlock pomoLabel, focusLabel;
+    int pomoBlock;
+    // Focus blocks done per day ("2026-11-27" -> 3), kept for 60 days in pomodoro.json.
+    Dictionary<string, int> pomoDays = new Dictionary<string, int>();
+    TextBlock pomoLabel, focusLabel, weekLabel;
     StackPanel presetPanel;
+    Grid weekBars;
 
-    static string PomoFile { get { return Path.Combine(Store.Dir, "pomodoro.txt"); } }
-    static string Today { get { return DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); } }
+    static string PomoFile { get { return Path.Combine(Store.Dir, "pomodoro.json"); } }
+    static string OldPomoFile { get { return Path.Combine(Store.Dir, "pomodoro.txt"); } }
+    static string TimerFile { get { return Path.Combine(Store.Dir, "timer.json"); } }
+    static string Day(DateTime d) { return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); }
+    static string Today { get { return Day(DateTime.Today); } }
 
     void LoadPomodoro()
     {
-        try
+        var saved = Store.Load<Dictionary<string, int>>(PomoFile);
+        if (saved != null) pomoDays = saved;
+        else if (File.Exists(OldPomoFile))
         {
-            var parts = File.ReadAllText(PomoFile).Trim().Split('=');
-            if (parts.Length == 2 && parts[0] == Today) { pomoDay = Today; pomoToday = int.Parse(parts[1]); }
+            // Older versions kept only today's count, as "2026-11-27=3".
+            try
+            {
+                var parts = File.ReadAllText(OldPomoFile).Trim().Split('=');
+                int n;
+                if (parts.Length == 2 && int.TryParse(parts[1], out n)) pomoDays[parts[0]] = n;
+                SavePomodoro();
+                File.Move(OldPomoFile, OldPomoFile + ".old");
+            }
+            catch (Exception ex) { Store.Log("pomodoro.txt: " + ex.Message); }
         }
-        catch (Exception) { }
+    }
+
+    void SavePomodoro()
+    {
+        string oldest = Day(DateTime.Today.AddDays(-60));
+        foreach (var k in pomoDays.Keys.Where(k => string.CompareOrdinal(k, oldest) < 0).ToList()) pomoDays.Remove(k);
+        Store.Save(PomoFile, pomoDays);
     }
 
     void CountFocusDone()
     {
-        if (pomoDay != Today) { pomoDay = Today; pomoToday = 0; }
-        pomoToday++;
-        try { Directory.CreateDirectory(Store.Dir); File.WriteAllText(PomoFile, pomoDay + "=" + pomoToday); } catch (Exception) { }
+        pomoDays[Today] = TodayCount() + 1;
+        SavePomodoro();
+        RenderWeek();
     }
 
-    int TodayCount() { return pomoDay == Today ? pomoToday : 0; }
+    int CountOn(DateTime day) { int n; return pomoDays.TryGetValue(Day(day), out n) ? n : 0; }
+    int TodayCount() { return CountOn(DateTime.Today); }
+
+    // ---- the running timer, kept in timer.json so it carries on after a restart
+
+    public class SavedTimer
+    {
+        public bool Running { get; set; }
+        public bool Paused { get; set; }
+        public string End { get; set; }          // round-trip local time
+        public double LeftSeconds { get; set; }
+        public string Phase { get; set; }
+        public int Block { get; set; }
+        public bool Focus { get; set; }
+    }
+
+    void SaveTimerState()
+    {
+        if (!timerRunning) { try { if (File.Exists(TimerFile)) File.Delete(TimerFile); } catch (Exception ex) { Store.Log("timer.json: " + ex.Message); } return; }
+        Store.Save(TimerFile, new SavedTimer
+        {
+            Running = true, Paused = timerPaused, End = timerEnd.ToString("o", CultureInfo.InvariantCulture),
+            LeftSeconds = timerLeft.TotalSeconds, Phase = pomoPhase.ToString(), Block = pomoBlock, Focus = focusMode,
+        });
+    }
+
+    // At start: a timer that was running goes on. One that ran out while Ostrov was off just says so.
+    void RestoreTimer()
+    {
+        var t = Store.Load<SavedTimer>(TimerFile);
+        if (t == null || !t.Running) return;
+        DateTime end;
+        if (!DateTime.TryParse(t.End, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out end)) return;
+        PomoPhase phase;
+        if (!Enum.TryParse(t.Phase, out phase)) phase = PomoPhase.None;
+        if (t.Paused || end > DateTime.Now)
+        {
+            pomoPhase = phase;
+            pomoBlock = t.Block;
+            focusMode = t.Focus;
+            timerRunning = true;
+            timerPaused = t.Paused;
+            timerEnd = end;
+            timerLeft = TimeSpan.FromSeconds(Math.Max(0, t.LeftSeconds));
+            UpdateTickRate();
+            UpdateCollapsed();
+            return;
+        }
+        SaveTimerState();    // timerRunning is false: removes the file
+        if ((DateTime.Now - end).TotalHours < 12)
+            Later(2500, delegate { Announce(ClockGlyph, UI.Orange, phase == PomoPhase.Focus ? "Focus skončil" : "Časovač skončil", "o " + end.ToString("HH:mm") + ", kým Ostrov nebežal", 5000); });
+    }
 
     void StartPlain(int minutes)
     {
@@ -334,7 +409,7 @@ partial class Island
         var p = MakePopup(glyph, color, title, false);
         p.Value.Text = value;
         p.Value.Foreground = UI.Dim;
-        ShowPopup(p.Root, 340, PopH, ms, false);
+        ShowPopup(p.Root, 380, PopH, ms, false);
     }
 
     void RenderPomodoro()
@@ -349,6 +424,50 @@ partial class Island
         if (focusLabel != null) focusLabel.Text = "Focus " + Opt.FocusMinutes;
     }
 
+    // Seven small bars under the stopwatch: focus blocks per day, today on the right.
+    UIElement BuildWeek()
+    {
+        var s = new StackPanel { Margin = new Thickness(14, 12, 14, 0) };
+        weekLabel = UI.Text("", 11.5, UI.Dim, FontWeights.SemiBold);
+        weekLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        s.Children.Add(weekLabel);
+        weekBars = new Grid { Height = 46, Margin = new Thickness(0, 6, 0, 0) };
+        for (int i = 0; i < 7; i++) weekBars.ColumnDefinitions.Add(new ColumnDefinition { Width = UI.Star });
+        s.Children.Add(weekBars);
+        RenderWeek();
+        return s;
+    }
+
+    void RenderWeek()
+    {
+        if (weekBars == null) return;
+        weekBars.Children.Clear();
+        var sk = new CultureInfo("sk-SK");
+        var days = Enumerable.Range(0, 7).Select(i => DateTime.Today.AddDays(i - 6)).ToList();
+        int max = Math.Max(1, days.Max(d => CountOn(d)));
+        int total = days.Sum(d => CountOn(d));
+        for (int i = 0; i < 7; i++)
+        {
+            int n = CountOn(days[i]);
+            var col = new Grid();
+            col.RowDefinitions.Add(new RowDefinition { Height = UI.Star });
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var bar = new Border
+            {
+                Width = 12, Height = Math.Max(3, 30.0 * n / max), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Bottom,
+                Background = n == 0 ? UI.B("#26FFFFFF") : i == 6 ? UI.Purple : UI.B("#8C9F7BFF"),
+                ToolTip = days[i].ToString("dddd d. M.", sk) + ": " + n + "× focus",
+            };
+            col.Children.Add(UI.Row(bar, 0));
+            var letter = UI.Text(days[i].ToString("ddd", sk).Substring(0, 2), 10, i == 6 ? UI.Fg : UI.Dim, FontWeights.Normal);
+            letter.HorizontalAlignment = HorizontalAlignment.Center;
+            letter.Margin = new Thickness(0, 3, 0, 0);
+            col.Children.Add(UI.Row(letter, 1));
+            weekBars.Children.Add(UI.At(col, i));
+        }
+        weekLabel.Text = "7 dní: " + total + "× focus";
+    }
+
     void FillPresets()
     {
         if (presetPanel == null) return;
@@ -358,471 +477,5 @@ partial class Island
             int minutes = m;
             presetPanel.Children.Add(Pad(UI.Button(Centered(UI.Text(m + " min", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Card, delegate { StartPlain(minutes); })));
         }
-    }
-
-    // ---------------------------------------------------------------- Claude Code sessions
-
-    public const int ClaudePort = 47821;
-    enum ClaudeState { None, Working, Waiting, Done }
-
-    class ClaudeSession
-    {
-        public string Id, Folder = "Claude Code";
-        public ClaudeState State;
-        public DateTime At;
-    }
-
-    readonly Dictionary<string, ClaudeSession> claudeSessions = new Dictionary<string, ClaudeSession>();
-    TcpListener claudeServer;
-    string claudeServerError;
-    DispatcherTimer claudeTimer;
-
-    void StartClaude()
-    {
-        if (Opt.ClaudeCode && claudeServer == null)
-        {
-            try
-            {
-                var server = new TcpListener(IPAddress.Loopback, ClaudePort);    // this PC only
-                server.Start();
-                claudeServer = server;
-                claudeServerError = null;
-                new Thread(ClaudeLoop) { IsBackground = true, Name = "Ostrov Claude" }.Start(server);
-            }
-            catch (Exception ex) { claudeServerError = "Port " + ClaudePort + " je obsadený"; Store.Log("claude server: " + ex.Message); }
-        }
-        else if (!Opt.ClaudeCode && claudeServer != null)
-        {
-            try { claudeServer.Stop(); } catch (Exception) { }
-            claudeServer = null;
-            claudeSessions.Clear();
-        }
-        if (claudeTimer == null)
-        {
-            claudeTimer = MakeTimer(60000, delegate { ClaudeHousekeeping(); });
-            claudeTimer.Start();
-        }
-        FetchLimits();
-    }
-
-    void ClaudeLoop(object state)
-    {
-        var server = (TcpListener)state;
-        while (true)
-        {
-            TcpClient client;
-            try { client = server.AcceptTcpClient(); }
-            catch (Exception) { return; }    // stopped
-            ThreadPool.QueueUserWorkItem(delegate { HandleClaude(client); });
-        }
-    }
-
-    static int IndexOf(byte[] data, int length, byte[] what)
-    {
-        for (int i = 0; i + what.Length <= length; i++)
-        {
-            int j = 0;
-            while (j < what.Length && data[i + j] == what[j]) j++;
-            if (j == what.Length) return i;
-        }
-        return -1;
-    }
-
-    // One hook call: POST /claude with the hook's JSON. Answers at once with an empty 200,
-    // which Claude Code reads as "fine, carry on". Requires the X-Ostrov header, so a web page can't post here.
-    void HandleClaude(TcpClient client)
-    {
-        using (client)
-        {
-            try
-            {
-                client.ReceiveTimeout = 3000;
-                client.SendTimeout = 3000;
-                var stream = client.GetStream();
-                var buf = new byte[1 << 16];
-                int have = 0, headEnd = -1;
-                var sep = Encoding.ASCII.GetBytes("\r\n\r\n");
-                while (headEnd < 0)
-                {
-                    if (have == buf.Length) return;    // headers too long
-                    int n = stream.Read(buf, have, buf.Length - have);
-                    if (n <= 0) return;
-                    have += n;
-                    headEnd = IndexOf(buf, have, sep);
-                }
-                string head = Encoding.ASCII.GetString(buf, 0, headEnd);
-                bool ok = head.StartsWith("POST /claude ", StringComparison.Ordinal) && Regex.IsMatch(head, @"(?im)^x-ostrov:\s*1\s*$");
-                var m = Regex.Match(head, @"(?im)^content-length:\s*(\d+)\s*$");
-                int length = m.Success ? int.Parse(m.Groups[1].Value) : 0;
-                if (!ok || length > 32 << 20) { Reply(stream, "403 Forbidden"); return; }
-                var body = new MemoryStream();
-                body.Write(buf, headEnd + 4, have - headEnd - 4);
-                while (body.Length < length)
-                {
-                    int n = stream.Read(buf, 0, buf.Length);
-                    if (n <= 0) break;
-                    body.Write(buf, 0, n);
-                }
-                Reply(stream, "200 OK");
-                var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 256 };
-                var d = ser.DeserializeObject(Encoding.UTF8.GetString(body.ToArray())) as Dictionary<string, object>;
-                if (d == null) return;
-                string ev = Field(d, "hook_event_name"), id = Field(d, "session_id"), cwd = Field(d, "cwd"), kind = Field(d, "notification_type");
-                Ui(delegate { OnClaudeEvent(ev, id, cwd, kind); });
-            }
-            catch (Exception) { }
-        }
-    }
-
-    static void Reply(Stream s, string status)
-    {
-        var bytes = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        s.Write(bytes, 0, bytes.Length);
-    }
-
-    static string Field(Dictionary<string, object> d, string key)
-    {
-        object v;
-        return d.TryGetValue(key, out v) && v != null ? v.ToString() : "";
-    }
-
-    void OnClaudeEvent(string ev, string id, string cwd, string kind)
-    {
-        if (!Opt.ClaudeCode) return;
-        if (string.IsNullOrEmpty(id)) id = "?";
-        if (ev == "SessionEnd") { claudeSessions.Remove(id); AfterClaudeChange(); return; }
-        ClaudeSession s;
-        if (!claudeSessions.TryGetValue(id, out s)) { s = new ClaudeSession { Id = id }; claudeSessions[id] = s; }
-        if (!string.IsNullOrEmpty(cwd))
-        {
-            string name = Path.GetFileName(cwd.TrimEnd('\\', '/'));
-            s.Folder = string.IsNullOrEmpty(name) ? cwd : name;
-        }
-        var before = s.State;
-        switch (ev)
-        {
-            case "UserPromptSubmit":
-            case "PreToolUse":
-            case "PostToolUse":
-            case "SubagentStart":
-                s.State = ClaudeState.Working; break;
-            case "PermissionRequest":
-            case "Elicitation":
-                s.State = ClaudeState.Waiting; break;
-            case "Notification":
-                if (kind == "permission_prompt" || kind == "elicitation_dialog" || kind == "elicitation_url_dialog" || kind == "agent_needs_input") s.State = ClaudeState.Waiting;
-                else if (kind == "idle_prompt" && s.State != ClaudeState.Waiting) s.State = ClaudeState.Done;
-                break;
-            case "Stop":
-            case "StopFailure":
-                s.State = ClaudeState.Done; break;
-        }
-        s.At = DateTime.Now;
-        if (s.State == ClaudeState.Waiting && before != ClaudeState.Waiting)
-            ClaudePopup(UI.Orange, "Claude čaká na teba", s.Folder, 5000);
-        else if (s.State == ClaudeState.Done && before == ClaudeState.Working)
-            ClaudePopup(UI.Green, "Claude dokončil", s.Folder, 3000);
-        AfterClaudeChange();
-    }
-
-    void ClaudePopup(Brush color, string title, string folder, int ms)
-    {
-        if (mode == Mode.Expanded) return;
-        var p = MakePopup(ClaudeGlyph, color, title, false);
-        p.Value.Text = folder;
-        p.Value.Foreground = UI.Dim;
-        ShowPopup(p.Root, 380, PopH, ms, false);
-    }
-
-    void AfterClaudeChange()
-    {
-        UpdateCollapsed();
-        if (built && mode == Mode.Expanded && tab == TabClaude) RenderClaude();
-    }
-
-    ClaudeState ClaudeStatus()
-    {
-        if (!Opt.ClaudeCode) return ClaudeState.None;
-        if (claudeSessions.Values.Any(s => s.State == ClaudeState.Waiting)) return ClaudeState.Waiting;
-        if (claudeSessions.Values.Any(s => s.State == ClaudeState.Working)) return ClaudeState.Working;
-        return ClaudeState.None;
-    }
-
-    // Once a minute: forget stale sessions (a closed terminal sends no SessionEnd), refresh the limits.
-    void ClaudeHousekeeping()
-    {
-        var now = DateTime.Now;
-        foreach (var s in claudeSessions.Values.ToList())
-        {
-            if (s.State == ClaudeState.Working && (now - s.At).TotalMinutes > 20) s.State = ClaudeState.None;
-            if (s.State != ClaudeState.Working && s.State != ClaudeState.Waiting && (now - s.At).TotalHours > 3) claudeSessions.Remove(s.Id);
-        }
-        FetchLimits();
-        AfterClaudeChange();
-    }
-
-    // Are Ostrov's hooks in ~/.claude/settings.json?
-    static bool HooksInstalled()
-    {
-        try
-        {
-            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".claude\settings.json");
-            return File.Exists(f) && File.ReadAllText(f).Contains("127.0.0.1:" + ClaudePort);
-        }
-        catch (Exception) { return false; }
-    }
-
-    // ---------------------------------------------------------------- Claude usage limits
-
-    class ClaudeLimit { public string Label; public int Percent; public DateTime Resets; }
-
-    List<ClaudeLimit> limits;
-    string limitsError;
-    bool limitsBusy, limitsStale;
-    DateTime nextLimits = DateTime.MinValue;    // asks at most every 5 minutes, 15 after a "too many requests"
-    DateTime limitsAt = DateTime.MinValue;
-    readonly Dictionary<string, int> limitWarned = new Dictionary<string, int>();
-
-    public static string LimitsScript
-    {
-        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".claude\bin\claude-limits.py"); }
-    }
-
-    // Runs the person's own claude-limits.py (it reads the Claude Code login and asks Anthropic).
-    // Ostrov itself never connects to the internet or touches the login. Skipped while a game is in front.
-    void FetchLimits()
-    {
-        if (!Opt.ClaudeLimits || limitsBusy || gameNow || (hidden && !Opt.UserHidden) || DateTime.Now < nextLimits) return;
-        nextLimits = DateTime.Now.AddMinutes(5);
-        string script = LimitsScript;
-        if (!File.Exists(script)) { limitsError = "Skript claude-limits.py sa nenašiel"; AfterClaudeChange(); return; }
-        limitsBusy = true;
-        limitsAt = DateTime.Now;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            string error = null, output = null;
-            try
-            {
-                var psi = new ProcessStartInfo("python", "-X utf8 \"" + script + "\" --json")
-                {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                };
-                using (var p = Process.Start(psi))
-                {
-                    var outTask = p.StandardOutput.ReadToEndAsync();
-                    var errTask = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch (Exception) { } error = "Skript neodpovedal"; }
-                    else if (p.ExitCode != 0) error = LimitsErrorText(errTask.Result + outTask.Result);
-                    else output = outTask.Result;
-                }
-            }
-            catch (Exception) { error = "Python sa nedá spustiť"; }
-            Ui(delegate
-            {
-                limitsBusy = false;
-                if (output != null)
-                {
-                    bool stale;
-                    var list = ParseLimits(output, out stale);
-                    if (list != null) { limits = list; limitsStale = stale; limitsCachedAt = DateTime.MinValue; limitsError = null; WarnLimits(); }
-                    else limitsError = "Neznámy formát limitov";
-                }
-                else
-                {
-                    limitsError = error;
-                    if (error != null && error.Contains("obmedzil")) nextLimits = DateTime.Now.AddMinutes(15);
-                    if (limits == null) LimitsFromCache();
-                }
-                AfterClaudeChange();
-            });
-        });
-    }
-
-    static string LimitsErrorText(string text)
-    {
-        if (text.Contains("expired")) return "Prihlásenie vypršalo – otvor Claude Code";
-        if (text.Contains("credentials")) return "Claude Code nie je prihlásený";
-        if (text.Contains("HTTP 429")) return "Anthropic dočasne obmedzil dopyty, skúsim neskôr";
-        if (text.Contains("HTTP")) return "Anthropic odmietol požiadavku";
-        return "Limity sa nepodarilo načítať";
-    }
-
-    // After an error: the last values the script saved, marked as old.
-    void LimitsFromCache()
-    {
-        try
-        {
-            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".cache\claude-limits.json");
-            if (!File.Exists(f)) return;
-            bool stale;
-            var list = ParseLimits(File.ReadAllText(f), out stale);
-            if (list == null) return;
-            limits = list;
-            limitsStale = true;
-            limitsCachedAt = File.GetLastWriteTime(f);
-        }
-        catch (Exception) { }
-    }
-
-    DateTime limitsCachedAt;
-
-    static List<ClaudeLimit> ParseLimits(string json, out bool stale)
-    {
-        stale = false;
-        try
-        {
-            var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as Dictionary<string, object>;
-            if (d == null) return null;
-            object st;
-            stale = d.TryGetValue("_stale", out st) && st is bool && (bool)st;
-            object raw;
-            if (!d.TryGetValue("limits", out raw) || !(raw is IEnumerable)) return null;
-            var list = new List<ClaudeLimit>();
-            foreach (var item in (IEnumerable)raw)
-            {
-                var l = item as Dictionary<string, object>;
-                if (l == null) continue;
-                string kind = Field(l, "kind");
-                string label = kind == "session" ? "5 hodín" : kind == "weekly_all" ? "Týždeň" : kind == "weekly_scoped" ? "Týždeň · " + ScopedModel(l) : kind;
-                double pct;
-                double.TryParse(Field(l, "percent"), NumberStyles.Float, CultureInfo.InvariantCulture, out pct);
-                DateTime resets = DateTime.MinValue;
-                DateTimeOffset when;
-                if (DateTimeOffset.TryParse(Field(l, "resets_at"), CultureInfo.InvariantCulture, DateTimeStyles.None, out when)) resets = when.LocalDateTime;
-                list.Add(new ClaudeLimit { Label = label, Percent = (int)Math.Round(pct), Resets = resets });
-            }
-            return list;
-        }
-        catch (Exception) { return null; }
-    }
-
-    static string ScopedModel(Dictionary<string, object> l)
-    {
-        try
-        {
-            var scope = l["scope"] as Dictionary<string, object>;
-            var model = scope["model"] as Dictionary<string, object>;
-            return Field(model, "display_name");
-        }
-        catch (Exception) { return "model"; }
-    }
-
-    // A pop-up the first time a limit passes 80 % and 95 %.
-    void WarnLimits()
-    {
-        foreach (var l in limits)
-        {
-            int warned;
-            limitWarned.TryGetValue(l.Label, out warned);
-            int level = l.Percent >= 95 ? 95 : l.Percent >= 80 ? 80 : 0;
-            if (level > warned)
-            {
-                var p = MakePopup(ClaudeGlyph, level >= 95 ? UI.Red : UI.Orange, "Claude limit " + l.Label, false);
-                p.Value.Text = l.Percent + " %";
-                p.Value.Foreground = level >= 95 ? UI.Red : UI.Orange;
-                if (mode != Mode.Expanded) ShowPopup(p.Root, 340, PopH, 4000, false);
-            }
-            limitWarned[l.Label] = level;
-        }
-    }
-
-    // ---------------------------------------------------------------- Claude tab
-
-    StackPanel claudeList, limitList;
-
-    Grid BuildClaude()
-    {
-        var page = UI.Columns(UI.Star, UI.Px(8), UI.Star);
-        var left = new StackPanel();
-        left.Children.Add(UI.Text("Claude Code", 12, UI.Dim, FontWeights.SemiBold));
-        claudeList = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        left.Children.Add(claudeList);
-        page.Children.Add(UI.At(UI.Panel(left, new Thickness(14, 12, 14, 12)), 0));
-        var right = new StackPanel();
-        right.Children.Add(UI.Text("Limity plánu", 12, UI.Dim, FontWeights.SemiBold));
-        limitList = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        right.Children.Add(limitList);
-        page.Children.Add(UI.At(UI.Panel(right, new Thickness(14, 12, 14, 12)), 2));
-        return page;
-    }
-
-    static TextBlock Small(string text, Brush color)
-    {
-        var t = UI.Text(text, 11.5, color, FontWeights.Normal);
-        t.TextTrimming = TextTrimming.CharacterEllipsis;
-        t.TextWrapping = TextWrapping.Wrap;
-        return t;
-    }
-
-    static string Ago(DateTime t)
-    {
-        var d = DateTime.Now - t;
-        if (d.TotalMinutes < 1) return "práve teraz";
-        if (d.TotalMinutes < 60) return "pred " + (int)d.TotalMinutes + " min";
-        return "pred " + (int)d.TotalHours + " h";
-    }
-
-    static string Until(DateTime t)
-    {
-        var d = t - DateTime.Now;
-        if (d.TotalMinutes < 1) return "teraz";
-        if (d.TotalHours < 1) return "o " + (int)d.TotalMinutes + " min";
-        if (d.TotalDays < 1) return "o " + (int)d.TotalHours + " h " + d.Minutes + " min";
-        return "o " + (int)d.TotalDays + " d " + d.Hours + " h";
-    }
-
-    void RenderClaude()
-    {
-        if (claudeList == null) return;
-        claudeList.Children.Clear();
-        if (!Opt.ClaudeCode) claudeList.Children.Add(Small("Sledovanie je vypnuté v Nastaveniach.", UI.Dim));
-        else if (claudeServerError != null) claudeList.Children.Add(Small(claudeServerError + ".", UI.Red));
-        else if (!HooksInstalled()) claudeList.Children.Add(Small("Hooky v Claude Code ešte nie sú pridané. Pozri Nastavenia → Claude.", UI.Orange));
-        else if (claudeSessions.Count == 0) claudeList.Children.Add(Small("Žiadna session. Keď spustíš Claude Code, objaví sa tu.", UI.Dim));
-        foreach (var s in claudeSessions.Values.OrderByDescending(x => x.At).Take(4))
-        {
-            var row = UI.Columns(UI.Px(14), UI.Star, UI.Auto);
-            row.Margin = new Thickness(0, 4, 0, 4);
-            Brush color = s.State == ClaudeState.Working ? ClaudeColor : s.State == ClaudeState.Waiting ? UI.Orange : s.State == ClaudeState.Done ? UI.Green : UI.Dim;
-            string state = s.State == ClaudeState.Working ? "pracuje" : s.State == ClaudeState.Waiting ? "čaká na teba" : s.State == ClaudeState.Done ? "hotovo" : "nečinný";
-            row.Children.Add(UI.At(new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = color, VerticalAlignment = VerticalAlignment.Center }, 0));
-            var name = UI.Text(s.Folder, 13, UI.Fg, FontWeights.SemiBold);
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            row.Children.Add(UI.At(name, 1));
-            var info = UI.Text(state + " · " + Ago(s.At), 11.5, color, FontWeights.Normal);
-            info.Margin = new Thickness(8, 1, 0, 0);
-            row.Children.Add(UI.At(info, 2));
-            claudeList.Children.Add(row);
-        }
-
-        limitList.Children.Clear();
-        if (!Opt.ClaudeLimits) { limitList.Children.Add(Small("Limity sú vypnuté v Nastaveniach.", UI.Dim)); return; }
-        if (limits == null)
-        {
-            limitList.Children.Add(Small(limitsError ?? (limitsBusy ? "Načítavam…" : "Zatiaľ nenačítané."), limitsError != null ? UI.Orange : UI.Dim));
-            if (!limitsBusy) FetchLimits();
-            return;
-        }
-        foreach (var l in limits.Take(3))
-        {
-            var head = UI.Columns(UI.Star, UI.Auto);
-            head.Children.Add(UI.At(UI.Text(l.Label, 12.5, UI.Fg, FontWeights.SemiBold), 0));
-            Brush tone = l.Percent >= 90 ? UI.Red : l.Percent >= 75 ? UI.Orange : UI.Green;
-            head.Children.Add(UI.At(UI.Text(l.Percent + " %", 12.5, tone, FontWeights.SemiBold), 1));
-            limitList.Children.Add(head);
-            var track = new Grid { Height = 6, Margin = new Thickness(0, 4, 0, 3) };
-            track.Children.Add(new Border { Background = UI.B("#2EFFFFFF"), CornerRadius = new CornerRadius(3) });
-            var fill = new Border { Background = tone, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left };
-            track.SizeChanged += delegate { fill.Width = track.ActualWidth * Math.Max(0, Math.Min(100, l.Percent)) / 100.0; };
-            track.Children.Add(fill);
-            limitList.Children.Add(track);
-            var reset = Small(l.Resets > DateTime.MinValue ? (l.Resets < DateTime.Now ? "reset už prebehol" : "reset " + Until(l.Resets)) + " (" + l.Resets.ToString("ddd HH:mm", new CultureInfo("sk-SK")) + ")" : "", UI.Dim);
-            reset.Margin = new Thickness(0, 0, 0, 7);
-            limitList.Children.Add(reset);
-        }
-        string foot = limitsStale && limitsCachedAt > DateTime.MinValue ? "staré údaje (" + Ago(limitsCachedAt) + ")" + (limitsError != null ? " · " + limitsError : "")
-            : limitsError ?? (limitsStale ? "offline, staršie údaje" : "aktualizované " + Ago(limitsAt));
-        limitList.Children.Add(Small(foot, limitsError != null ? UI.Orange : UI.Dim));
     }
 }

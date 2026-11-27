@@ -63,7 +63,7 @@ namespace Ostrov
 
         public static void Remove(string link)
         {
-            try { if (File.Exists(link)) File.Delete(link); } catch (Exception) { }
+            try { if (File.Exists(link)) File.Delete(link); } catch (Exception ex) { Store.Log("shortcut remove: " + ex.Message); }
         }
     }
 
@@ -74,8 +74,12 @@ namespace Ostrov
         readonly TextBox openKey, hideKey, games, presets;
         readonly RadioButton monPrimary, monMouse, monPick;
         readonly ComboBox monList;
-        readonly CheckBox gameMode, autoCycle, claudeCode, claudeLimits;
-        readonly NumericUpDown focus, pause, longPause, longEvery;
+        readonly CheckBox gameMode, autoCycle, claudeCode, claudeLimits, secrets, approve, updates;
+        readonly NumericUpDown focus, pause, longPause, longEvery, approveSeconds;
+        readonly TextBox updateRepo, googleId, googleSecret;
+        readonly CheckBox remind;
+        readonly NumericUpDown remindMinutes;
+        volatile bool closed;
         readonly string[] screenIds;
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetKeyState(int vk);
@@ -107,7 +111,7 @@ namespace Ostrov
             // ---- General
             var flow = Page(tabs, "Všeobecné");
             flow.Controls.Add(Note("Dynamic Island hore na obrazovke s užitočnými upozorneniami. "
-                + "Všetko ostáva v tomto počítači: Ostrov sa sám nikdy nepripája na internet."));
+                + "Všetko ostáva v tomto počítači: Ostrov sa sám nepripája na internet (jedine voliteľná kontrola nových verzií nižšie)."));
             flow.Controls.Add(Heading("Spúšťanie"));
             startup = Box("Spustiť Ostrov po prihlásení", "Pridá odkaz do priečinka Po spustení.", App.StartsWithWindows || firstRun, flow);
             desktop = Box("Dať odkaz na plochu", null, File.Exists(Shortcut.DesktopLink) || firstRun, flow);
@@ -120,6 +124,16 @@ namespace Ostrov
             notes = Box("Upozornenia v ostrovčeku", "Ukazuje upozornenia z Windows v ostrovčeku.", o.Notifications, flow);
             glass = Box("Matné sklo", "Rozmaže kúsok obrazovky za ostrovčekom, aby vyzeral ako sklo. Nič sa neukladá.", o.FrostedGlass, flow);
             caps = Box("Upozornenie na Caps Lock", "Ukáže, keď sa Caps Lock zapne alebo vypne.", o.CapsLock, flow);
+            secrets = Box("Heslá a kľúče v schránke zabudnúť po minúte", "Kópia, ktorá vyzerá ako heslo alebo API kľúč (sk-…, ghp_…, súkromný kľúč), sa v histórii ukáže skrytá "
+                + "a po " + 60 + " s zmizne. Ak ju pripneš, ostane.", o.ClipForgetSecrets, flow);
+            flow.Controls.Add(Heading("Nové verzie"));
+            updates = Box("Raz denne pozrieť na GitHube, či vyšla nová verzia", "Vypnuté: Ostrov sa nepripája nikam. Zapnuté: raz denne sa opýta GitHubu na najnovšiu verziu "
+                + "tohto projektu a nič iné neposiela. Keď nájde novšiu, ukáže to v ostrovčeku a v ponuke ikony na paneli úloh.", o.UpdateCheck, flow);
+            var repoRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(18, 0, 0, 0) };
+            repoRow.Controls.Add(new Label { Text = "Projekt (vlastník/názov):", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
+            updateRepo = new TextBox { Width = 220, Text = o.UpdateRepo };
+            repoRow.Controls.Add(updateRepo);
+            flow.Controls.Add(repoRow);
 
             // ---- Shortcuts and screen
             flow = Page(tabs, "Skratky a monitor");
@@ -179,6 +193,79 @@ namespace Ostrov
             claudeLimits = Box("Ukazovať limity plánu Claude", "Ostrov spustí tvoj skript claude-limits.py (najviac raz za 5 minút, nie počas hry). "
                 + "Prihlásenie a pripojenie k Anthropicu rieši ten skript, Ostrov sám nie.", o.ClaudeLimits, flow);
             flow.Controls.Add(Note(File.Exists(Island.LimitsScript) ? "Skript: " + Island.LimitsScript : "Skript sa nenašiel: " + Island.LimitsScript));
+            flow.Controls.Add(Heading("Povolenia z ostrovčeka"));
+            approve = Box("Povoliť alebo zamietnuť žiadosť Clauda priamo v ostrovčeku", "Keď Claude chce spustiť príkaz a ty nie si v jeho okne, ostrovček ukáže príkaz "
+                + "a tlačidlá Povoliť, Zamietnuť a Terminál. Funguje len s hookom, ktorý nesie tajný kľúč nižšie, takže iný program tu nič neschváli. "
+                + "Bez kliknutia sa po čase spýta terminál ako obvykle.", o.ClaudeApprove, flow);
+            approveSeconds = Number("Koľko sekúnd čakať na klik", o.ClaudeApproveSeconds, 10, 110, flow);
+            string token = o.ClaudeToken;
+            flow.Controls.Add(Note(Island.ApprovalHookInstalled(token) ? "Hook s tajným kľúčom je v ~/.claude/settings.json."
+                : "Hook s tajným kľúčom v ~/.claude/settings.json zatiaľ nie je. Skopíruj blok nižšie a nahraď ním \"hooks\" v tom súbore."));
+            var copyHooks = new Button { Text = "Kopírovať hooky do schránky", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+            copyHooks.Click += delegate
+            {
+                try { Clipboard.SetText(Island.HooksJson(token)); copyHooks.Text = "Skopírované"; }
+                catch (Exception ex) { Store.Log("copy hooks: " + ex.Message); }
+            };
+            flow.Controls.Add(copyHooks);
+
+            // ---- Google
+            flow = Page(tabs, "Google");
+            flow.Controls.Add(Heading("Google Kalendár a Úlohy"));
+            flow.Controls.Add(Note("Karta Dnes v ostrovčeku ukáže dnešné a zajtrajšie udalosti a nedokončené úlohy, a pred stretnutím vyskočí pripomienka. "
+                + "Úlohu odškrtneš priamo v ostrovčeku. Ostrov sa vtedy pripája len na Google, tvojím vlastným prihlásením."));
+            flow.Controls.Add(Heading("Raz na začiatok: vlastný prístup v Google Cloud (zadarmo)"));
+            flow.Controls.Add(Note("1. V Google Cloud Console vytvor projekt (napr. „Ostrov“).\n"
+                + "2. APIs & Services → Library: zapni Google Calendar API a Google Tasks API.\n"
+                + "3. Google Auth Platform → Branding: vyplň názov aplikácie a svoj e-mail. Audience: External a v Test users pridaj svoj Gmail. "
+                + "Potom daj Publish app, inak ťa Google každý týždeň odhlási (upozornenie „neoverená aplikácia“ pri prihlásení je v poriadku).\n"
+                + "4. Clients → Create client → typ Desktop app. Skopíruj Client ID a Client secret sem."));
+            var console = new LinkLabel { Text = "Otvoriť Google Cloud Console", AutoSize = true, Margin = new Padding(0, 0, 0, 6) };
+            console.LinkClicked += delegate { try { System.Diagnostics.Process.Start("https://console.cloud.google.com/apis/credentials"); } catch (Exception ex) { Store.Log("open console: " + ex.Message); } };
+            flow.Controls.Add(console);
+            var creds = Google.Load();
+            googleId = Field("Client ID", creds.ClientId, false, flow);
+            googleSecret = Field("Client secret", creds.ClientSecret, true, flow);
+            var status = new Label { AutoSize = true, MaximumSize = new Size(480, 0), Margin = new Padding(0, 8, 0, 4), Font = new Font("Segoe UI Semibold", 9.75f) };
+            Action showStatus = delegate
+            {
+                var c = Google.Load();
+                bool inNow = !string.IsNullOrEmpty(c.RefreshToken);
+                status.Text = inNow ? "Prihlásený" + (string.IsNullOrEmpty(c.Email) ? "" : " ako " + c.Email) : "Neprihlásený";
+                status.ForeColor = inNow ? Color.FromArgb(20, 130, 60) : Color.FromArgb(90, 90, 100);
+            };
+            showStatus();
+            flow.Controls.Add(status);
+            var gButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            var signIn = new Button { Text = "Prihlásiť sa cez Google", AutoSize = true };
+            var signOut = new Button { Text = "Odhlásiť", AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
+            gButtons.Controls.Add(signIn);
+            gButtons.Controls.Add(signOut);
+            flow.Controls.Add(gButtons);
+            signIn.Click += delegate
+            {
+                signIn.Enabled = false;
+                status.Text = "V prehliadači sa otvorila stránka Google. Prihlás sa a povoľ prístup…";
+                status.ForeColor = Color.FromArgb(90, 90, 100);
+                string id = googleId.Text, secret = googleSecret.Text;
+                new System.Threading.Thread(delegate()
+                {
+                    string error = Google.SignIn(id, secret, () => closed);
+                    if (closed) { if (error == null) App.GoogleChanged(); return; }
+                    BeginInvoke(new Action(delegate
+                    {
+                        signIn.Enabled = true;
+                        showStatus();
+                        if (error != null) { status.Text = error; status.ForeColor = Color.FromArgb(190, 60, 30); }
+                        else App.GoogleChanged();
+                    }));
+                }) { IsBackground = true, Name = "Ostrov Google sign-in" }.Start();
+            };
+            signOut.Click += delegate { Google.SignOut(); showStatus(); App.GoogleChanged(); };
+            FormClosed += delegate { closed = true; };
+            flow.Controls.Add(Heading("Pripomienky"));
+            remind = Box("Pripomenúť udalosť v ostrovčeku", "Pop-up pred začiatkom a pri začiatku udalosti (nie pri celodenných).", o.CalendarReminders, flow);
+            remindMinutes = Number("Koľko minút vopred", o.CalendarReminderMinutes, 1, 60, flow);
 
             var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0), Width = 540 };
             var ok = new Button { Text = firstRun ? "Spustiť Ostrov" : "Uložiť", DialogResult = DialogResult.OK, AutoSize = true, Padding = new Padding(10, 2, 10, 2) };
@@ -221,6 +308,16 @@ namespace Ostrov
             page.Controls.Add(flow);
             tabs.TabPages.Add(page);
             return flow;
+        }
+
+        static TextBox Field(string text, string value, bool secret, FlowLayoutPanel flow)
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 3, 0, 0) };
+            row.Controls.Add(new Label { Text = text, Width = 110, Margin = new Padding(0, 6, 0, 0) });
+            var box = new TextBox { Text = value ?? "", Width = 360, UseSystemPasswordChar = secret };
+            row.Controls.Add(box);
+            flow.Controls.Add(row);
+            return box;
         }
 
         static Label Heading(string text)
@@ -316,6 +413,26 @@ namespace Ostrov
                 o.TimerPresets = string.Join(", ", new Options { TimerPresets = f.presets.Text }.Presets());
                 o.ClaudeCode = f.claudeCode.Checked;
                 o.ClaudeLimits = f.claudeLimits.Checked;
+                o.ClipForgetSecrets = f.secrets.Checked;
+                o.ClaudeApprove = f.approve.Checked;
+                o.ClaudeApproveSeconds = (int)f.approveSeconds.Value;
+                if (o.UpdateCheck != f.updates.Checked || o.UpdateRepo != f.updateRepo.Text.Trim()) { o.UpdateCheckedDay = ""; o.UpdateSeen = ""; }
+                o.UpdateCheck = f.updates.Checked;
+                o.UpdateRepo = f.updateRepo.Text.Trim();
+                o.CalendarReminders = f.remind.Checked;
+                o.CalendarReminderMinutes = (int)f.remindMinutes.Value;
+                // A different client ID or secret: keep it, and sign out if the client changed (its token won't work any more).
+                var gc = Google.Load();
+                string newId = f.googleId.Text.Trim(), newSecret = f.googleSecret.Text.Trim();
+                if (newId != (gc.ClientId ?? "") || newSecret != (gc.ClientSecret ?? ""))
+                {
+                    bool changedClient = newId != (gc.ClientId ?? "");
+                    if (changedClient && !string.IsNullOrEmpty(gc.RefreshToken)) { Google.SignOut(); gc = Google.Load(); }
+                    gc.ClientId = newId;
+                    gc.ClientSecret = newSecret;
+                    Google.Save(gc);
+                    App.GoogleChanged();
+                }
                 o.SetupDone = true;
                 o.Save();
                 App.SetStartup(f.startup.Checked);
