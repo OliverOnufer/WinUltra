@@ -7,6 +7,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
@@ -66,10 +67,18 @@ namespace Ostrov
         }
     }
 
-    // The setup window: what Ostrov does, and a switch for each part.
+    // The setup window: what Ostrov does, and a switch for each part, on five tabs.
     class SetupForm : Form
     {
         readonly CheckBox startup, desktop, clipboard, notes, glass, caps;
+        readonly TextBox openKey, hideKey, games, presets;
+        readonly RadioButton monPrimary, monMouse, monPick;
+        readonly ComboBox monList;
+        readonly CheckBox gameMode, autoCycle, claudeCode, claudeLimits;
+        readonly NumericUpDown focus, pause, longPause, longEvery;
+        readonly string[] screenIds;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetKeyState(int vk);
 
         public SetupForm(Options o, bool firstRun)
         {
@@ -89,13 +98,16 @@ namespace Ostrov
             }
             catch (Exception) { }
 
-            var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Padding = new Padding(18, 14, 18, 10) };
-            Controls.Add(flow);
+            var outer = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Padding = new Padding(14, 12, 14, 10) };
+            Controls.Add(outer);
+            outer.Controls.Add(new Label { Text = firstRun ? "Vitaj v Ostrove" : "Nastavenia Ostrova", Font = new Font("Segoe UI Semibold", 14f), AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
+            var tabs = new TabControl { Width = 540, Height = 530 };
+            outer.Controls.Add(tabs);
 
-            flow.Controls.Add(new Label { Text = firstRun ? "Vitaj v Ostrove" : "Nastavenia Ostrova", Font = new Font("Segoe UI Semibold", 14f), AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
+            // ---- General
+            var flow = Page(tabs, "Všeobecné");
             flow.Controls.Add(Note("Dynamic Island hore na obrazovke s užitočnými upozorneniami. "
-                + "Všetko ostáva v tomto počítači: Ostrov sa nikdy nepripája na internet."));
-
+                + "Všetko ostáva v tomto počítači: Ostrov sa sám nikdy nepripája na internet."));
             flow.Controls.Add(Heading("Spúšťanie"));
             startup = Box("Spustiť Ostrov po prihlásení", "Pridá odkaz do priečinka Po spustení.", App.StartsWithWindows || firstRun, flow);
             desktop = Box("Dať odkaz na plochu", null, File.Exists(Shortcut.DesktopLink) || firstRun, flow);
@@ -103,31 +115,122 @@ namespace Ostrov
             if (folder.Contains(@"\downloads") || folder.Contains(@"\temp"))
                 flow.Controls.Add(Note("Tip: odkazy ukazujú tam, kde je Ostrov.exe teraz (" + Path.GetDirectoryName(App.ExePath)
                     + "). Presuň ho do priečinka, ktorý si necháš, napríklad Dokumenty, a spusti ho najprv odtiaľ."));
-
             flow.Controls.Add(Heading("Funkcie (kedykoľvek ich zmeníš cez ikonu na paneli úloh)"));
             clipboard = Box("História schránky", "Pamätá si text a obrázky, ktoré skopíruješ, len v tomto počítači. Kópie zo správcov hesiel vynecháva.", o.ClipboardHistory, flow);
             notes = Box("Upozornenia v ostrovčeku", "Ukazuje upozornenia z Windows v ostrovčeku.", o.Notifications, flow);
             glass = Box("Matné sklo", "Rozmaže kúsok obrazovky za ostrovčekom, aby vyzeral ako sklo. Nič sa neukladá.", o.FrostedGlass, flow);
             caps = Box("Upozornenie na Caps Lock", "Ukáže, keď sa Caps Lock zapne alebo vypne.", o.CapsLock, flow);
 
-            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 12, 0, 0) };
+            // ---- Shortcuts and screen
+            flow = Page(tabs, "Skratky a monitor");
+            flow.Controls.Add(Heading("Klávesové skratky"));
+            flow.Controls.Add(Note("Klikni do políčka a stlač novú skratku (aspoň jeden z Ctrl, Alt, Shift alebo Win)."));
+            openKey = KeyBox("Otvoriť ostrovček", o.OpenKey, flow);
+            hideKey = KeyBox("Skryť alebo vrátiť ostrovček", o.HideKey, flow);
+            flow.Controls.Add(Heading("Na ktorom monitore"));
+            monPrimary = Radio("Na hlavnom monitore", o.Monitor == "primary", flow);
+            monMouse = Radio("Ide za myšou (presunie sa na monitor, kde je kurzor)", o.Monitor == "mouse", flow);
+            monPick = Radio("Na tomto monitore:", o.Monitor != "primary" && o.Monitor != "mouse", flow);
+            monList = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320, Margin = new Padding(20, 2, 0, 0) };
+            var screens = Screen.AllScreens;
+            screenIds = screens.Select(s => s.DeviceName).ToArray();
+            foreach (var s in screens) monList.Items.Add(Tray.ScreenName(s));
+            int at = Array.IndexOf(screenIds, o.Monitor);
+            monList.SelectedIndex = at >= 0 ? at : Math.Max(0, Array.FindIndex(screens, s => s.Primary));
+            monList.SelectedIndexChanged += delegate { monPick.Checked = true; };
+            flow.Controls.Add(monList);
+            flow.Controls.Add(Note("Monitor vieš rýchlo prepnúť aj cez ikonu na paneli úloh → Monitor."));
+
+            // ---- Games
+            flow = Page(tabs, "Hry");
+            gameMode = Box("Skrývať ostrovček pri hrách", "Kým máš vpredu hru, ostrovček zmizne a nevyskočí nič (ani hlasitosť, ani časovač, ten len zazvoní). "
+                + "Funguje aj pre hry v okne. Na celú obrazovku sa skrýva vždy.", o.GameMode, flow);
+            flow.Controls.Add(Note("Hru pozná sám, ak je nainštalovaná cez Steam, Epic, Xbox, Riot, EA, Ubisoft, GOG alebo Rockstar."));
+            flow.Controls.Add(Heading("Ďalšie hry (jeden .exe na riadok)"));
+            games = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Width = 480, Height = 120, Text = string.Join(Environment.NewLine, o.Games()) };
+            flow.Controls.Add(games);
+            var pick = new Button { Text = "Pridať .exe…", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+            pick.Click += delegate
+            {
+                using (var d = new OpenFileDialog { Filter = "Programy (*.exe)|*.exe", Title = "Vyber hru" })
+                    if (d.ShowDialog(this) == DialogResult.OK)
+                        games.AppendText((games.Text.Length > 0 && !games.Text.EndsWith(Environment.NewLine) ? Environment.NewLine : "") + Path.GetFileName(d.FileName) + Environment.NewLine);
+            };
+            flow.Controls.Add(pick);
+
+            // ---- Timer
+            flow = Page(tabs, "Časovač");
+            flow.Controls.Add(Heading("Pomodoro"));
+            focus = Number("Focus (minúty)", o.FocusMinutes, 1, 180, flow);
+            pause = Number("Krátka pauza (minúty)", o.BreakMinutes, 1, 60, flow);
+            longPause = Number("Dlhá pauza (minúty)", o.LongBreakMinutes, 1, 90, flow);
+            longEvery = Number("Dlhá pauza po koľkých blokoch", o.LongBreakEvery, 2, 12, flow);
+            autoCycle = Box("Striedať focus a pauzu automaticky", "Po focuse sa sama spustí pauza a po pauze ďalší focus, kým nestlačíš Zrušiť. "
+                + "Vypnuté: po focuse sa len zazvoní.", o.AutoCycle, flow);
+            flow.Controls.Add(Heading("Rýchle tlačidlá časovača (minúty, najviac 4)"));
+            presets = new TextBox { Width = 200, Text = o.TimerPresets };
+            flow.Controls.Add(presets);
+
+            // ---- Claude
+            flow = Page(tabs, "Claude");
+            claudeCode = Box("Sledovať Claude Code", "Ostrovček ukáže, či Claude pracuje, čaká na tvoje povolenie alebo je hotový. "
+                + "Claude Code posiela udalosti cez hooky na adresu 127.0.0.1:" + Island.ClaudePort + ", ktorá je dostupná len v tomto počítači.", o.ClaudeCode, flow);
+            flow.Controls.Add(Note(HooksText()));
+            claudeLimits = Box("Ukazovať limity plánu Claude", "Ostrov spustí tvoj skript claude-limits.py (najviac raz za 5 minút, nie počas hry). "
+                + "Prihlásenie a pripojenie k Anthropicu rieši ten skript, Ostrov sám nie.", o.ClaudeLimits, flow);
+            flow.Controls.Add(Note(File.Exists(Island.LimitsScript) ? "Skript: " + Island.LimitsScript : "Skript sa nenašiel: " + Island.LimitsScript));
+
+            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0), Width = 540 };
             var ok = new Button { Text = firstRun ? "Spustiť Ostrov" : "Uložiť", DialogResult = DialogResult.OK, AutoSize = true, Padding = new Padding(10, 2, 10, 2) };
             var cancel = new Button { Text = "Zrušiť", DialogResult = DialogResult.Cancel, AutoSize = true, Padding = new Padding(10, 2, 10, 2) };
             buttons.Controls.Add(ok);
             buttons.Controls.Add(cancel);
-            flow.Controls.Add(buttons);
+            outer.Controls.Add(buttons);
             AcceptButton = ok;
             CancelButton = cancel;
+            FormClosing += (s, e) =>
+            {
+                if (DialogResult != DialogResult.OK) return;
+                uint m, k;
+                string problem = null;
+                if (!Island.ParseKeys(openKey.Text, out m, out k)) problem = "Skratka na otvorenie nie je platná.";
+                else if (!Island.ParseKeys(hideKey.Text, out m, out k)) problem = "Skratka na skrytie nie je platná.";
+                else if (string.Equals(openKey.Text, hideKey.Text, StringComparison.OrdinalIgnoreCase)) problem = "Obe skratky sú rovnaké.";
+                if (problem == null) return;
+                MessageBox.Show(problem, "Ostrov", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                tabs.SelectedIndex = 1;
+                e.Cancel = true;
+            };
+        }
+
+        static string HooksText()
+        {
+            try
+            {
+                string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".claude\settings.json");
+                if (File.Exists(f) && File.ReadAllText(f).Contains("127.0.0.1:" + Island.ClaudePort)) return "Hooky v ~/.claude/settings.json sú pridané.";
+            }
+            catch (Exception) { }
+            return "Hooky v ~/.claude/settings.json zatiaľ chýbajú. Postup je v README (časť Claude).";
+        }
+
+        static FlowLayoutPanel Page(TabControl tabs, string title)
+        {
+            var page = new TabPage(title) { Padding = new Padding(10), UseVisualStyleBackColor = true };
+            var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true };
+            page.Controls.Add(flow);
+            tabs.TabPages.Add(page);
+            return flow;
         }
 
         static Label Heading(string text)
         {
-            return new Label { Text = text, Font = new Font("Segoe UI Semibold", 10.5f), AutoSize = true, Margin = new Padding(0, 12, 0, 2) };
+            return new Label { Text = text, Font = new Font("Segoe UI Semibold", 10.5f), AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
         }
 
         static Label Note(string text)
         {
-            return new Label { Text = text, AutoSize = true, MaximumSize = new Size(470, 0), ForeColor = Color.FromArgb(90, 90, 100), Margin = new Padding(0, 0, 0, 4) };
+            return new Label { Text = text, AutoSize = true, MaximumSize = new Size(480, 0), ForeColor = Color.FromArgb(90, 90, 100), Margin = new Padding(0, 0, 0, 4) };
         }
 
         static CheckBox Box(string text, string detail, bool on, FlowLayoutPanel flow)
@@ -137,22 +240,82 @@ namespace Ostrov
             if (detail != null)
             {
                 var note = Note(detail);
+                note.MaximumSize = new Size(462, 0);
                 note.Margin = new Padding(18, 0, 0, 2);
                 flow.Controls.Add(note);
             }
             return box;
         }
 
+        static RadioButton Radio(string text, bool on, FlowLayoutPanel flow)
+        {
+            var r = new RadioButton { Text = text, Checked = on, AutoSize = true, Margin = new Padding(0, 3, 0, 0) };
+            flow.Controls.Add(r);
+            return r;
+        }
+
+        static NumericUpDown Number(string text, int value, int min, int max, FlowLayoutPanel flow)
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 3, 0, 0) };
+            row.Controls.Add(new Label { Text = text, Width = 230, Margin = new Padding(0, 6, 0, 0) });
+            var n = new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, value)), Width = 70 };
+            row.Controls.Add(n);
+            flow.Controls.Add(row);
+            return n;
+        }
+
+        // A box that records the next key combination pressed in it, e.g. "Ctrl+Alt+H".
+        static TextBox KeyBox(string text, string value, FlowLayoutPanel flow)
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 3, 0, 0) };
+            row.Controls.Add(new Label { Text = text, Width = 230, Margin = new Padding(0, 6, 0, 0) });
+            var box = new TextBox { Text = value, Width = 200, ReadOnly = true, BackColor = SystemColors.Window, ShortcutsEnabled = false };
+            box.KeyDown += (s, e) =>
+            {
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                var k = e.KeyCode;
+                if (k == Keys.ControlKey || k == Keys.Menu || k == Keys.ShiftKey || k == Keys.LWin || k == Keys.RWin || k == Keys.Tab) return;
+                var parts = new System.Collections.Generic.List<string>();
+                if (e.Control) parts.Add("Ctrl");
+                if (e.Alt) parts.Add("Alt");
+                if (e.Shift) parts.Add("Shift");
+                if ((GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0) parts.Add("Win");
+                if (parts.Count == 0) return;
+                string name = k >= Keys.D0 && k <= Keys.D9 ? ((char)('0' + (k - Keys.D0))).ToString() : k.ToString();
+                parts.Add(name);
+                box.Text = string.Join("+", parts);
+            };
+            box.PreviewKeyDown += (s, e) => { e.IsInputKey = true; };    // so Alt and arrow keys reach KeyDown
+            row.Controls.Add(box);
+            flow.Controls.Add(row);
+            return box;
+        }
+
         // Applies the choices. Returns false if the window was cancelled.
         public static bool Run(Options o, bool firstRun)
         {
+            if (!firstRun) App.SuspendHotkeys();    // so pressing a shortcut in the boxes doesn't trigger it
             using (var f = new SetupForm(o, firstRun))
             {
-                if (f.ShowDialog() != DialogResult.OK) return false;
+                if (f.ShowDialog() != DialogResult.OK) { if (!firstRun) App.ApplyHotkeys(); return false; }
                 o.ClipboardHistory = f.clipboard.Checked;
                 o.Notifications = f.notes.Checked;
                 o.FrostedGlass = f.glass.Checked;
                 o.CapsLock = f.caps.Checked;
+                o.OpenKey = f.openKey.Text;
+                o.HideKey = f.hideKey.Text;
+                o.Monitor = f.monMouse.Checked ? "mouse" : f.monPick.Checked && f.monList.SelectedIndex >= 0 ? f.screenIds[f.monList.SelectedIndex] : "primary";
+                o.GameMode = f.gameMode.Checked;
+                o.GameExes = string.Join(";", f.games.Lines.Select(l => l.Trim()).Where(l => l.Length > 0));
+                o.FocusMinutes = (int)f.focus.Value;
+                o.BreakMinutes = (int)f.pause.Value;
+                o.LongBreakMinutes = (int)f.longPause.Value;
+                o.LongBreakEvery = (int)f.longEvery.Value;
+                o.AutoCycle = f.autoCycle.Checked;
+                o.TimerPresets = string.Join(", ", new Options { TimerPresets = f.presets.Text }.Presets());
+                o.ClaudeCode = f.claudeCode.Checked;
+                o.ClaudeLimits = f.claudeLimits.Checked;
                 o.SetupDone = true;
                 o.Save();
                 App.SetStartup(f.startup.Checked);

@@ -27,4 +27,4 @@ rem %1 = output file, %2 = compile symbols
  /r:"%FW%\System.Runtime.dll" /r:"%FW%\System.Runtime.WindowsRuntime.dll" /r:"%FW%\System.Runtime.InteropServices.WindowsRuntime.dll" ^
  /r:"%WINMD%" ^
  /resource:Ostrov.ico,Ostrov.ico ^
- src\Ostrov.cs src\Island.cs src\Setup.cs
+ src\Ostrov.cs src\Island.cs src\Extras.cs src\Setup.cs

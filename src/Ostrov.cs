@@ -41,9 +41,25 @@ namespace Ostrov
         public bool ShortcutsMade;
 #if FRIENDS
         public bool ClipboardHistory = true, Notifications = true, FrostedGlass = true, CapsLock = false, SetupDone;
+        // Ostrov additions.
+        public string OpenKey = "Ctrl+Alt+Space", HideKey = "Ctrl+Alt+H";
+        public bool UserHidden;
+        public bool GameMode = true;
+        public string GameExes = "";                 // extra games, "a.exe;b.exe"
+        public string Monitor = "primary";            // "primary", "mouse" or a screen's device name
+        public int FocusMinutes = 25, BreakMinutes = 5, LongBreakMinutes = 15, LongBreakEvery = 4;
+        public bool AutoCycle = true;
+        public string TimerPresets = "1, 5, 10, 25";
+        public bool ClaudeCode = true, ClaudeLimits = true;
 #endif
 
         static string FilePath { get { return Path.Combine(App.DataDir, "settings.txt"); } }
+
+        static int Num(string s, int fallback, int min, int max)
+        {
+            int n;
+            return int.TryParse(s, out n) ? Math.Max(min, Math.Min(max, n)) : fallback;
+        }
 
         public static Options Load()
         {
@@ -52,22 +68,54 @@ namespace Ostrov
             {
                 foreach (var line in File.ReadAllLines(FilePath))
                 {
-                    var parts = line.Split('=');
-                    if (parts.Length != 2) continue;
-                    bool on = parts[1].Trim() == "1";
-                    if (parts[0] == "shortcuts") o.ShortcutsMade = on;
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
+                    bool on = value == "1";
+                    if (key == "shortcuts") o.ShortcutsMade = on;
 #if FRIENDS
-                    if (parts[0] == "clipboard") o.ClipboardHistory = on;
-                    if (parts[0] == "notifications") o.Notifications = on;
-                    if (parts[0] == "glass") o.FrostedGlass = on;
-                    if (parts[0] == "capslock") o.CapsLock = on;
-                    if (parts[0] == "setup") o.SetupDone = on;
+                    if (key == "clipboard") o.ClipboardHistory = on;
+                    if (key == "notifications") o.Notifications = on;
+                    if (key == "glass") o.FrostedGlass = on;
+                    if (key == "capslock") o.CapsLock = on;
+                    if (key == "setup") o.SetupDone = on;
+                    if (key == "openkey" && value.Length > 0) o.OpenKey = value;
+                    if (key == "hidekey" && value.Length > 0) o.HideKey = value;
+                    if (key == "hidden") o.UserHidden = on;
+                    if (key == "gamemode") o.GameMode = on;
+                    if (key == "games") o.GameExes = value;
+                    if (key == "monitor" && value.Length > 0) o.Monitor = value;
+                    if (key == "focus") o.FocusMinutes = Num(value, 25, 1, 180);
+                    if (key == "break") o.BreakMinutes = Num(value, 5, 1, 60);
+                    if (key == "longbreak") o.LongBreakMinutes = Num(value, 15, 1, 90);
+                    if (key == "longevery") o.LongBreakEvery = Num(value, 4, 2, 12);
+                    if (key == "autocycle") o.AutoCycle = on;
+                    if (key == "presets" && value.Length > 0) o.TimerPresets = value;
+                    if (key == "claudecode") o.ClaudeCode = on;
+                    if (key == "claudelimits") o.ClaudeLimits = on;
 #endif
                 }
             }
             catch (Exception) { }
             return o;
         }
+
+#if FRIENDS
+        // The timer's quick-start buttons, at most four whole minutes between 1 and 600.
+        public int[] Presets()
+        {
+            var list = TimerPresets.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => Num(s, -1, -1, 600)).Where(n => n >= 1).Distinct().Take(4).ToArray();
+            return list.Length > 0 ? list : new[] { 1, 5, 10, 25 };
+        }
+
+        public string[] Games()
+        {
+            return GameExes.Split(new[] { ';', ',', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Trim().ToLowerInvariant()).Where(s => s.Length > 0)
+                .Select(s => s.EndsWith(".exe") ? s : s + ".exe").Distinct().ToArray();
+        }
+#endif
 
         public void Save()
         {
@@ -76,7 +124,12 @@ namespace Ostrov
                 Directory.CreateDirectory(App.DataDir);
 #if FRIENDS
                 File.WriteAllLines(FilePath, new[] { "clipboard=" + (ClipboardHistory ? 1 : 0), "notifications=" + (Notifications ? 1 : 0),
-                    "glass=" + (FrostedGlass ? 1 : 0), "capslock=" + (CapsLock ? 1 : 0), "setup=" + (SetupDone ? 1 : 0) });
+                    "glass=" + (FrostedGlass ? 1 : 0), "capslock=" + (CapsLock ? 1 : 0), "setup=" + (SetupDone ? 1 : 0),
+                    "openkey=" + OpenKey, "hidekey=" + HideKey, "hidden=" + (UserHidden ? 1 : 0),
+                    "gamemode=" + (GameMode ? 1 : 0), "games=" + GameExes.Replace("\r", "").Replace("\n", ";"), "monitor=" + Monitor,
+                    "focus=" + FocusMinutes, "break=" + BreakMinutes, "longbreak=" + LongBreakMinutes, "longevery=" + LongBreakEvery,
+                    "autocycle=" + (AutoCycle ? 1 : 0), "presets=" + TimerPresets,
+                    "claudecode=" + (ClaudeCode ? 1 : 0), "claudelimits=" + (ClaudeLimits ? 1 : 0) });
 #else
                 File.WriteAllLines(FilePath, new[] { "shortcuts=" + (ShortcutsMade ? 1 : 0) });
 #endif
@@ -228,6 +281,21 @@ namespace Ostrov
         public static void SetFrostedGlass(bool on) { Options.FrostedGlass = on; Options.Save(); OnIsland(delegate { island.SetFrostedGlass(on); }); }
         public static void SetCapsLock(bool on) { Options.CapsLock = on; Options.Save(); OnIsland(delegate { island.SetCapsLockPopup(on); }); }
 
+        public static void SetUserHidden(bool on) { OnIsland(delegate { island.SetUserHidden(on); }); }
+        public static void SetMonitor(string m) { Options.Monitor = m; Options.Save(); OnIsland(delegate { island.PlaceOnScreen(true); }); }
+
+        // Runs on the island's thread and waits for the answer (the tray and settings live on another thread).
+        public static T OnIslandWait<T>(Func<T> f)
+        {
+            if (island == null) return default(T);
+            return (T)island.Dispatcher.Invoke(f);
+        }
+
+        // Registers the island's two hotkeys. Returns the ones Windows refused (already taken), or "".
+        public static void SuspendHotkeys() { OnIslandWait(() => { island.SuspendHotkeys(); return 0; }); }
+
+        public static string ApplyHotkeys() { return OnIslandWait(() => island.ApplyHotkeys()) ?? ""; }
+
         // The settings window again, from the tray. Applies whatever changed.
         public static void ShowSettings()
         {
@@ -237,6 +305,11 @@ namespace Ostrov
             if (before[1] != Options.Notifications) SetNotifications(Options.Notifications);
             if (before[2] != Options.FrostedGlass) SetFrostedGlass(Options.FrostedGlass);
             if (before[3] != Options.CapsLock) SetCapsLock(Options.CapsLock);
+            string refused = ApplyHotkeys();
+            if (refused.Length > 0)
+                System.Windows.Forms.MessageBox.Show("Túto skratku už používa iná appka: " + refused + "\n\nVyber v Nastaveniach inú.", "Ostrov",
+                    System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
+            OnIsland(delegate { island.SettingsChanged(); });
         }
 
         public static void OpenDataFolder()
@@ -417,7 +490,13 @@ namespace Ostrov
             var glass = new System.Windows.Forms.ToolStripMenuItem("Matné sklo", null, delegate { App.SetFrostedGlass(!App.Options.FrostedGlass); });
             var caps = new System.Windows.Forms.ToolStripMenuItem("Upozornenie na Caps Lock", null, delegate { App.SetCapsLock(!App.Options.CapsLock); });
             var startup = new System.Windows.Forms.ToolStripMenuItem("Spustiť po prihlásení", null, delegate { App.SetStartup(!App.StartsWithWindows); });
+            var hide = new System.Windows.Forms.ToolStripMenuItem("Skryť ostrovček", null, delegate { App.SetUserHidden(!App.Options.UserHidden); });
+            var games = new System.Windows.Forms.ToolStripMenuItem("Skrývať pri hrách", null, delegate { App.Options.GameMode = !App.Options.GameMode; App.Options.Save(); });
+            var monitor = new System.Windows.Forms.ToolStripMenuItem("Monitor");
             menu.Items.Add(open);
+            menu.Items.Add(hide);
+            menu.Items.Add(games);
+            menu.Items.Add(monitor);
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add(clip);
             menu.Items.Add(notes);
@@ -432,6 +511,20 @@ namespace Ostrov
             menu.Items.Add("Odstrániť Ostrov...", null, delegate { App.Uninstall(); });
             menu.Opening += delegate
             {
+                open.ShortcutKeyDisplayString = App.Options.OpenKey;
+                hide.ShortcutKeyDisplayString = App.Options.HideKey;
+                hide.Checked = App.Options.UserHidden;
+                games.Checked = App.Options.GameMode;
+                monitor.DropDownItems.Clear();
+                var choices = new System.Collections.Generic.List<Tuple<string, string>> { Tuple.Create("primary", "Hlavný monitor"), Tuple.Create("mouse", "Ide za myšou") };
+                foreach (var s in System.Windows.Forms.Screen.AllScreens) choices.Add(Tuple.Create(s.DeviceName, ScreenName(s)));
+                foreach (var c in choices)
+                {
+                    string value = c.Item1;
+                    var item = new System.Windows.Forms.ToolStripMenuItem(c.Item2, null, delegate { App.SetMonitor(value); }) { Checked = App.Options.Monitor == value };
+                    monitor.DropDownItems.Add(item);
+                    if (value == "mouse") monitor.DropDownItems.Add(new System.Windows.Forms.ToolStripSeparator());
+                }
                 clip.Checked = App.Options.ClipboardHistory;
                 notes.Checked = App.Options.Notifications;
                 glass.Checked = App.Options.FrostedGlass;
@@ -454,6 +547,13 @@ namespace Ostrov
             icon.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) App.OpenIsland(); };
             icon.Visible = true;
 #endif
+        }
+
+        // "Monitor 2 (1920 × 1080)", with "hlavný" on the main one.
+        public static string ScreenName(System.Windows.Forms.Screen s)
+        {
+            int n = Array.FindIndex(System.Windows.Forms.Screen.AllScreens, x => x.DeviceName == s.DeviceName) + 1;
+            return "Monitor " + n + " (" + s.Bounds.Width + " × " + s.Bounds.Height + ")" + (s.Primary ? ", hlavný" : "");
         }
 
         public void Dispose()

@@ -945,7 +945,7 @@ static class UI
     static void Spring(ScaleTransform s, double to, double ms)
     {
         var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = global::Spring.Soft };
-        Timeline.SetDesiredFrameRate(a, 120);
+        Timeline.SetDesiredFrameRate(a, Display.Cached);
         s.BeginAnimation(ScaleTransform.ScaleXProperty, a);
         s.BeginAnimation(ScaleTransform.ScaleYProperty, a);
     }
@@ -1187,7 +1187,7 @@ class VerticalBarSlider : Grid
     void Glide()
     {
         var a = new DoubleAnimation(ActualHeight * value, TimeSpan.FromMilliseconds(420)) { EasingFunction = Spring.Soft };
-        Timeline.SetDesiredFrameRate(a, 120);
+        Timeline.SetDesiredFrameRate(a, Display.Cached);
         fill.BeginAnimation(HeightProperty, a);
         Glyph.Foreground = value > 0.2 ? glyphDark : glyphLight;
     }
@@ -1284,12 +1284,12 @@ class Spring : EasingFunctionBase
     protected override Freezable CreateInstanceCore() { return new Spring { damping = damping }; }
 }
 
-class Island : Window
+partial class Island : Window
 {
     // Sizes are in WPF units (1.25 screen pixels each on this laptop).
     const double LineW = 124, LineH = 6, PillW = 236, PillH = 34, PopW = 340, PopH = 44, NoteW = 392, NoteH = 62;
     const double ExpW = 520, ExpH = 262, WinW = 580, Gap = 5, SmallWinH = 84, BigWinH = ExpH + 40;
-    const int TabMedia = 0, TabControls = 1, TabStats = 2, TabClipboard = 3, TabShelf = 4, TabTimer = 5, TabCount = 6;
+    const int TabMedia = 0, TabControls = 1, TabStats = 2, TabClipboard = 3, TabShelf = 4, TabTimer = 5, TabClaude = 6, TabCount = 7;
     // Build.cmd makes three files that differ only in this number: Ostrov.exe (120 fps, the standard
     // build), Ostrov-HighFPS.exe (144 fps, for 144 Hz+ screens) and Ostrov-LowFPS.exe (60 fps, for slower PCs).
 #if HIGHFPS
@@ -1297,7 +1297,7 @@ class Island : Window
 #elif LOWFPS
     const int Fps = 60;
 #else
-    const int Fps = 120;
+    static int Fps = Display.RefreshRate();    // follows the screen, see Extras.cs
 #endif
     const string ClockGlyph = "";
 
@@ -1452,8 +1452,7 @@ class Island : Window
         ResizeMode = ResizeMode.NoResize;
         Width = WinW;
         Height = SmallWinH;
-        Top = 0;
-        Left = (SystemParameters.PrimaryScreenWidth - WinW) / 2;
+        PlaceOnScreen(false);
         FontFamily = UI.TextFont;
         UseLayoutRounding = true;
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
@@ -1543,7 +1542,7 @@ class Island : Window
         hoverTimer = MakeTimer(120, delegate { hoverTimer.Stop(); Expand(false); });
         leaveTimer = MakeTimer(380, delegate { leaveTimer.Stop(); MaybeCollapse(); });
         popupTimer = MakeTimer(2000, delegate { popupTimer.Stop(); EndPopup(); });
-        pollTimer = MakeTimer(1500, delegate { Poll(); });
+        pollTimer = MakeTimer(500, delegate { Poll(); });
         tickTimer = MakeTimer(1000, delegate { Tick(); });
         trimTimer = MakeTimer(3000, delegate { trimTimer.Stop(); if (mode != Mode.Expanded) Native.TrimMemory(); });
         clipTimer = MakeTimer(90, delegate { clipTimer.Stop(); ReadClipboard(); });
@@ -1585,7 +1584,7 @@ class Island : Window
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+                PlaceOnScreen(true);
             }));
         };
     }
@@ -1627,7 +1626,7 @@ class Island : Window
     // Sizes the (mostly see-through) window around the island, keeping it centred.
     void Resize(double w, double h)
     {
-        if (Math.Abs(Width - w) > 0.5) { Width = w; Left = (SystemParameters.PrimaryScreenWidth - w) / 2; }
+        if (Math.Abs(Width - w) > 0.5) { Width = w; Left = area.Left + (area.Width - w) / 2; }
         if (Math.Abs(Height - h) > 0.5) Height = h;
     }
 
@@ -1671,7 +1670,7 @@ class Island : Window
             var source = PresentationSource.FromVisual(this);
             if (source == null) return;
             double s = source.CompositionTarget.TransformToDevice.M11;
-            int x = (int)Math.Round((SystemParameters.PrimaryScreenWidth - ExpW) / 2 * s), y = (int)Math.Round((Top + Gap) * s);
+            int x = (int)Math.Round((area.Left + (area.Width - ExpW) / 2) * s), y = (int)Math.Round((Top + Gap) * s);
             glassBrush.ImageSource = Backdrop.Capture(x, y, (int)Math.Round(ExpW * s), (int)Math.Round(ExpH * s));
         }
         catch (Exception ex) { Store.Log("backdrop: " + ex.Message); }
@@ -1685,7 +1684,7 @@ class Island : Window
         int ex = Native.GetWindowLong(hwnd, -20);
         Native.SetWindowLong(hwnd, -20, ex | 0x08000000 | 0x80);    // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
         HwndSource.FromHwnd(hwnd).AddHook(WndProc);
-        Native.RegisterHotKey(hwnd, 1, 0x0001 | 0x0002 | 0x4000, 0x20);    // Ctrl+Alt+Space, no repeat
+        ApplyHotkeys();    // open (Ctrl+Alt+Space) and hide (Ctrl+Alt+H) by default, see Extras.cs
         // The clipboard picker. Not Ctrl+Alt+V, which is Paste Special in Word.
         if (Native.RegisterHotKey(hwnd, 2, 0x0008 | 0x0004 | 0x4000, 0x56)) pickerKeys = "Win+Shift+V";
         else if (Native.RegisterHotKey(hwnd, 2, 0x0001 | 0x0002 | 0x0004 | 0x4000, 0x56)) pickerKeys = "Ctrl+Alt+Shift+V";
@@ -1722,6 +1721,7 @@ class Island : Window
         volume.DefaultDeviceChanged += () => Ui(delegate { volume.Init(); });
         volume.Init();
         pollTimer.Start();
+        InitExtras();
         ApplyCollapsed(false);
         try { privacy.Changed += () => Ui(delegate { privacyTimer.Stop(); privacyTimer.Start(); }); privacy.Start(); UpdatePrivacy(); }
         catch (Exception ex) { Store.Log("privacy: " + ex.Message); }
@@ -1798,6 +1798,11 @@ class Island : Window
         if (msg == 0x0312 && w.ToInt32() == 1)    // WM_HOTKEY
         {
             if (mode == Mode.Expanded) Collapse(); else OpenPinned(-1);
+            handled = true;
+        }
+        else if (msg == 0x0312 && w.ToInt32() == 3)    // hide or show the island
+        {
+            SetUserHidden(!Ostrov.App.Options.UserHidden);
             handled = true;
         }
         else if (msg == 0x0312 && w.ToInt32() == 2)    // the clipboard picker hotkey
@@ -1963,8 +1968,7 @@ class Island : Window
     void ShowPopup(UIElement content, double w, double h, int ms, bool force)
     {
         if (mode == Mode.Expanded) return;
-        if (hidden && !force) return;
-        if (force && hidden) { hidden = false; forceShowUntil = DateTime.Now.AddMilliseconds(ms + 500); Show(); }
+        if (hidden || Ostrov.App.Options.UserHidden) return;    // a game, full screen or hidden by hand: nothing pops up
         if (popupLayer.Children.Count != 1 || popupLayer.Children[0] != content)
         {
             popupLayer.Children.Clear();
@@ -2050,7 +2054,8 @@ class Island : Window
 
     void Poll()
     {
-        bool full = DateTime.Now >= forceShowUntil && FullScreenInFront();
+        bool full = DateTime.Now >= forceShowUntil && ShouldHide();
+        FollowMouse();
         if (full && !hidden)
         {
             hidden = true;
@@ -2088,7 +2093,9 @@ class Island : Window
         // A maximised window with an auto-hide taskbar also covers the screen, but it is not full screen.
         if (Native.IsZoomed(fg) || !Native.GetWindowRect(fg, out r)) return false;
         var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-        if (!Native.GetMonitorInfo(Native.MonitorFromWindow(fg, 2), ref mi) || (mi.dwFlags & 1) == 0) return false;
+        // Only a full-screen window on the island's own screen counts.
+        IntPtr screen = Native.MonitorFromWindow(fg, 2);
+        if (screen != Native.MonitorFromWindow(hwnd, 2) || !Native.GetMonitorInfo(screen, ref mi)) return false;
         return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
     }
 
@@ -2118,7 +2125,7 @@ class Island : Window
         UpdateCollapsed();
     }
 
-    bool HasStatus() { return timerRunning || stopwatch.IsRunning || playing || (onAc && batteryPercent >= 0 && batteryPercent < 100 && charging); }
+    bool HasStatus() { return timerRunning || stopwatch.IsRunning || playing || ClaudeStatus() != ClaudeState.None || (onAc && batteryPercent >= 0 && batteryPercent < 100 && charging); }
 
     bool charging;
 
@@ -2131,10 +2138,11 @@ class Island : Window
         pillText.Visibility = Visibility.Collapsed;
         pillBars.Visibility = Visibility.Collapsed;
 
+        var claude = ClaudeStatus();
         if (timerRunning)
         {
-            var tone = focusMode ? UI.Purple : UI.Orange;
-            pillIcon.Text = focusMode ? "\uE708" : ClockGlyph; pillIcon.Foreground = tone; pillIcon.Visibility = Visibility.Visible;
+            var tone = TimerTone();
+            pillIcon.Text = TimerGlyph(); pillIcon.Foreground = tone; pillIcon.Visibility = Visibility.Visible;
             pillText.Text = Format(TimerLeft()); pillText.Foreground = tone; pillText.Visibility = Visibility.Visible;
         }
         else if (stopwatch.IsRunning)
@@ -2142,11 +2150,21 @@ class Island : Window
             pillIcon.Text = ClockGlyph; pillIcon.Foreground = UI.Fg; pillIcon.Visibility = Visibility.Visible;
             pillText.Text = Format(stopwatch.Elapsed); pillText.Foreground = UI.Fg; pillText.Visibility = Visibility.Visible;
         }
+        else if (claude == ClaudeState.Waiting)
+        {
+            pillIcon.Text = ClaudeGlyph; pillIcon.Foreground = UI.Orange; pillIcon.Visibility = Visibility.Visible;
+            pillText.Text = "Claude čaká"; pillText.Foreground = UI.Orange; pillText.Visibility = Visibility.Visible;
+        }
         else if (playing)
         {
             if (artwork != null) { pillArt.Background = new ImageBrush(artwork) { Stretch = Stretch.UniformToFill }; pillArt.Visibility = Visibility.Visible; }
             else { pillIcon.Text = ""; pillIcon.Foreground = UI.Fg; pillIcon.Visibility = Visibility.Visible; }
             pillBars.Visibility = Visibility.Visible;
+        }
+        else if (claude == ClaudeState.Working)
+        {
+            pillIcon.Text = ClaudeGlyph; pillIcon.Foreground = ClaudeColor; pillIcon.Visibility = Visibility.Visible;
+            pillText.Text = "Claude pracuje"; pillText.Foreground = ClaudeColor; pillText.Visibility = Visibility.Visible;
         }
         else if (HasStatus())
         {
@@ -2548,15 +2566,15 @@ class Island : Window
         expandedLayer.HorizontalAlignment = HorizontalAlignment.Center;
         expandedLayer.VerticalAlignment = VerticalAlignment.Top;
 
-        var panel = new Grid { Margin = new Thickness(16, 12, 16, 14) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var panel = new Grid { Margin = new Thickness(16, 14, 16, 12) };
         panel.RowDefinitions.Add(new RowDefinition { Height = UI.Star });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         // Tab bar: icons, with the name shown only on the open tab.
         var bar = UI.Columns(UI.Star, UI.Auto);
         var tabs = new StackPanel { Orientation = Orientation.Horizontal };
-        string[] names = { "Hudba", "Ovládanie", "Systém", "Schránka", "Polica", "Časovač" };
-        string[] glyphs = { "", "", "", "", "", ClockGlyph };
+        string[] names = { "Hudba", "Ovládanie", "Systém", "Schránka", "Polica", "Časovač", "Claude" };
+        string[] glyphs = { "", "", "", "", "", ClockGlyph, ClaudeGlyph };
         for (int i = 0; i < TabCount; i++)
         {
             int index = i;
@@ -2587,21 +2605,22 @@ class Island : Window
         batteryLabel = UI.Text("", 12.5, UI.Dim, FontWeights.SemiBold);
         batteryLabel.Margin = new Thickness(0, 0, 4, 0);
         bar.Children.Add(UI.At(batteryLabel, 1));
-        panel.Children.Add(UI.Row(bar, 0));
+        panel.Children.Add(UI.Row(bar, 1));
 
-        var host = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        var host = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         pages[TabMedia] = BuildMedia();
         pages[TabControls] = BuildControls();
         pages[TabStats] = BuildStats();
         pages[TabClipboard] = BuildClipboard();
         pages[TabShelf] = BuildShelf();
         pages[TabTimer] = BuildTimer();
+        pages[TabClaude] = BuildClaude();
         foreach (var p in pages)
         {
             p.RenderTransform = new TranslateTransform();
             host.Children.Add(p);
         }
-        panel.Children.Add(UI.Row(host, 1));
+        panel.Children.Add(UI.Row(host, 0));
         expandedLayer.Children.Add(panel);
         SelectTab(playing ? TabMedia : TabControls);
         UpdateMediaUi();
@@ -2633,6 +2652,7 @@ class Island : Window
         if (index == TabClipboard) RenderClips();
         if (index == TabShelf) RenderShelf();
         if (index == TabTimer) RenderTimer();
+        if (index == TabClaude) RenderClaude();
         if (index == TabMedia) UpdateProgress();
         UpdateSensors();
         UpdateTickRate();
@@ -3688,15 +3708,18 @@ class Island : Window
         var page = UI.Columns(UI.Px(300), UI.Px(10), UI.Star);
 
         var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        timerText = UI.Text("15:00", 34, UI.Fg, FontWeights.Light);
+        pomoLabel = UI.Text("", 11.5, UI.Dim, FontWeights.SemiBold);
+        pomoLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        t.Children.Add(pomoLabel);
+        timerText = UI.Text("15:00", 30, UI.Fg, FontWeights.Light);
         timerText.HorizontalAlignment = HorizontalAlignment.Center;
         timerText.FontFeatures();
         t.Children.Add(timerText);
-        var presets = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-        foreach (int m in new[] { 1, 5, 10, 25 })
+        var presets = presetPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (int m in Ostrov.App.Options.Presets())
         {
             int minutes = m;
-            presets.Children.Add(Pad(UI.Button(Centered(UI.Text(m + " min", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Card, delegate { StartTimer(minutes); })));
+            presets.Children.Add(Pad(UI.Button(Centered(UI.Text(m + " min", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Card, delegate { StartPlain(minutes); })));
         }
         t.Children.Add(presets);
         var custom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
@@ -3706,11 +3729,11 @@ class Island : Window
         customLabel.TextAlignment = TextAlignment.Center;
         custom.Children.Add(customLabel);
         custom.Children.Add(Pad(UI.Button(UI.Icon("", 11, UI.Fg), 28, 28, 14, UI.Card, delegate { customMinutes = Math.Min(600, customMinutes + (customMinutes >= 10 ? 5 : 1)); RenderTimer(); })));
-        custom.Children.Add(Pad(UI.Button(Centered(UI.Text("Štart", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Orange, delegate { StartTimer(customMinutes); })));
+        custom.Children.Add(Pad(UI.Button(Centered(UI.Text("Štart", 12, UI.Fg, FontWeights.SemiBold)), 56, 28, 14, UI.Orange, delegate { StartPlain(customMinutes); })));
         t.Children.Add(custom);
         var tControls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
         timerPauseLabel = UI.Text("Pauza", 12, UI.Fg, FontWeights.SemiBold);
-        tControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Focus 25", 12, UI.Fg, FontWeights.SemiBold)), 78, 28, 14, UI.Purple, StartFocus)));
+        tControls.Children.Add(Pad(UI.Button(Centered(focusLabel = UI.Text("Focus " + Ostrov.App.Options.FocusMinutes, 12, UI.Fg, FontWeights.SemiBold)), 78, 28, 14, UI.Purple, StartFocus)));
         tControls.Children.Add(Pad(UI.Button(Centered(timerPauseLabel), 72, 28, 14, UI.Card, PauseTimer)));
         tControls.Children.Add(Pad(UI.Button(Centered(UI.Text("Zrušiť", 12, UI.Fg, FontWeights.SemiBold)), 72, 28, 14, UI.Card, CancelTimer)));
         t.Children.Add(tControls);
@@ -3763,7 +3786,8 @@ class Island : Window
     // A 25-minute focus session: the pill turns purple and the island holds back notification pop-ups.
     void StartFocus()
     {
-        StartTimer(25);
+        pomoPhase = PomoPhase.Focus;
+        StartTimer(Ostrov.App.Options.FocusMinutes);
         focusMode = true;
         RenderTimer();
         UpdateCollapsed();
@@ -3772,6 +3796,8 @@ class Island : Window
     void CancelTimer()
     {
         focusMode = false;
+        pomoPhase = PomoPhase.None;
+        pomoBlock = 0;
         timerRunning = false;
         timerPaused = false;
         RenderTimer();
@@ -3783,7 +3809,8 @@ class Island : Window
     {
         if (!built) return;
         timerText.Text = timerRunning ? Format(TimerLeft()) : Format(TimeSpan.FromMinutes(customMinutes));
-        timerText.Foreground = timerRunning ? (focusMode ? UI.Purple : UI.Orange) : UI.Fg;
+        timerText.Foreground = timerRunning ? TimerTone() : UI.Fg;
+        RenderPomodoro();
         timerPauseLabel.Text = timerPaused ? "Pokračuj" : "Pauza";
         customLabel.Text = customMinutes + " min";
         var e = stopwatch.Elapsed;
@@ -3822,6 +3849,7 @@ class Island : Window
 
     void TimerDone()
     {
+        if (PomodoroNext()) return;    // Pomodoro: the next focus or break starts by itself (Extras.cs)
         bool wasFocus = focusMode;
         focusMode = false;
         try { new SoundPlayer(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Media\Alarm01.wav")).Play(); }
