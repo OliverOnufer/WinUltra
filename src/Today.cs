@@ -135,7 +135,7 @@ partial class Island
             string id = Google.Str(cal, "id"), name = Google.Str(cal, "summaryOverride");
             if (name.Length == 0) name = Google.Str(cal, "summary");
             Brush color = UI.Blue;
-            try { color = UI.B(Google.Str(cal, "backgroundColor")); } catch (Exception) { }
+            try { color = UI.B(Google.Str(cal, "backgroundColor")); } catch (Exception qe) { Store.Quiet("Today:138", qe); }
             var res = Google.Get("https://www.googleapis.com/calendar/v3/calendars/" + Uri.EscapeDataString(id) + "/events?singleEvents=true&orderBy=startTime&maxResults=50"
                 + "&timeMin=" + Uri.EscapeDataString(Rfc3339(from)) + "&timeMax=" + Uri.EscapeDataString(Rfc3339(to))) as Dictionary<string, object>;
             var evs = (res != null && res.ContainsKey("items") ? res["items"] as IEnumerable : null) ?? new object[0];

@@ -100,7 +100,7 @@ namespace Ostrov
             {
                 using (var s = typeof(SetupForm).Assembly.GetManifestResourceStream("Ostrov.ico")) Icon = new Icon(s);
             }
-            catch (Exception) { }
+            catch (Exception qe) { Store.Quiet("Setup:103", qe); }
 
             var outer = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Padding = new Padding(14, 12, 14, 10) };
             Controls.Add(outer);
@@ -298,7 +298,7 @@ namespace Ostrov
                 string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".claude\settings.json");
                 if (File.Exists(f) && File.ReadAllText(f).Contains("127.0.0.1:" + Island.ClaudePort)) return "Hooky v ~/.claude/settings.json sú pridané.";
             }
-            catch (Exception) { }
+            catch (Exception qe) { Store.Quiet("Setup:301", qe); }
             return "Hooky v ~/.claude/settings.json zatiaľ chýbajú. Postup je v README (časť Claude).";
         }
 

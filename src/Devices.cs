@@ -171,7 +171,7 @@ class PrivacyWatch
             Marshal.ReleaseComObject(devices);
             Marshal.ReleaseComObject(en);
         }
-        catch (Exception) { }
+        catch (Exception qe) { Store.Quiet("Devices:174", qe); }
         return list;
     }
 
@@ -196,7 +196,7 @@ class PrivacyWatch
                 using (var np = key.OpenSubKey("NonPackaged")) if (np != null) Scan(np, list, true);
             }
         }
-        catch (Exception) { }
+        catch (Exception qe) { Store.Quiet("Devices:199", qe); }
         return list;
     }
 
@@ -339,7 +339,7 @@ class SensorReportCallback : IMFSensorActivitiesReportCallback
     public SensorReportCallback(Action<IMFSensorActivitiesReport> onReport) { this.onReport = onReport; }
     public int OnActivitiesReport(IMFSensorActivitiesReport report)
     {
-        try { onReport(report); } catch (Exception) { }
+        try { onReport(report); } catch (Exception qe) { Store.Quiet("Devices:342", qe); }
         return 0;
     }
 }
@@ -413,7 +413,7 @@ class Volume : IAudioEndpointVolumeCallback, IMMNotificationClient
     void Release()
     {
         if (endpoint == null) return;
-        try { endpoint.UnregisterControlChangeNotify(this); Marshal.ReleaseComObject(endpoint); } catch (Exception) { }
+        try { endpoint.UnregisterControlChangeNotify(this); Marshal.ReleaseComObject(endpoint); } catch (Exception qe) { Store.Quiet("Devices:416", qe); }
         endpoint = null;
     }
 
@@ -469,7 +469,7 @@ static class Brightness
                 foreach (ManagementObject mo in all)
                     using (mo) return Convert.ToInt32(mo["CurrentBrightness"]);
         }
-        catch (Exception) { }
+        catch (Exception qe) { Store.Quiet("Devices:472", qe); }
         return -1;
     }
 
@@ -502,7 +502,7 @@ static class Brightness
                     pending = -1;
                     if (v < 0) { busy = false; return; }
                 }
-                try { Set(v); } catch (Exception) { }
+                try { Set(v); } catch (Exception qe) { Store.Quiet("Devices:505", qe); }
             }
         });
     }

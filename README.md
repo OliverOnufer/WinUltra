@@ -74,7 +74,7 @@ Tlačidlo **Focus** v Časovači spustí cyklus: focus → krátka pauza → foc
 Karta **Claude** ukazuje dve veci:
 
 - **Claude Code**: každá session s názvom projektu (git priečinok, napr. `Ostrov › src`) a ako dlho pracuje alebo čaká. Keď Claude čaká, vyskočí upozornenie a pilulka zostane oranžová, kým nezareaguješ. **Klik na session prepne do jej okna** (terminál, VS Code alebo appka Claude).
-- **Limity plánu**: 5-hodinový a týždenný limit. Ostrov ich zisťuje tvojím skriptom `~/.claude/bin/claude-limits.py`, najviac raz za 5 minút. Pri 80 % a 95 % vyskočí upozornenie aj s časom resetu.
+- **Limity plánu**: 5-hodinový a týždenný limit. Ostrov ich zisťuje tvojím skriptom `~/.claude/bin/claude-limits.py`, najviac raz za 5 minút (tlačidlo **Obnoviť** načíta hneď). Pri 80 % a 95 % vyskočí upozornenie aj s časom resetu. Keď prihlásenie vyprší, tlačidlo **Obnoviť prihlásenie** otvorí Claude Code v termináli, ten ho obnoví. Keď Anthropic dočasne obmedzí dopyty, Ostrov počká, koľko server povie.
 - **Povolenia z ostrovčeka** (voliteľné, vypnuté): keď Claude chce spustiť príkaz a ty nie si v jeho okne, ostrovček ukáže príkaz a tlačidlá **Povoliť**, **Zamietnuť** a **Terminál**. Bez kliknutia sa po nastavenom čase (predvolene 45 s) spýta terminál ako obvykle. Zapneš to v Nastaveniach → Claude.
 
 Na sledovanie Claude Code treba do `~/.claude/settings.json` pridať hooky. Najjednoduchšie: Nastavenia → Claude → **Kopírovať hooky do schránky** a vlož ich namiesto `"hooks"` v tom súbore. Tento blok obsahuje aj tvoj tajný kľúč pre povolenia z ostrovčeka (len hook `PermissionRequest` ho posiela a má timeout 120 s). Bez povolení stačí tento základ: Každá udalosť sa pošle na adresu dostupnú len v tomto počítači. Keď Ostrov nebeží, Claude Code pokračuje normálne.
@@ -105,7 +105,8 @@ Ostrov sám sa na internet nepripája a nepýta administrátorské práva. Výni
 src/
   Ostrov.cs           štart, ikona na paneli úloh, nastavenia (settings.json)
   Setup.cs            okno nastavení a odkazy
-  Island.cs           okno ostrovčeka, stavy a animácie, pilulka, pop-upy, upozornenia
+  Island.cs           okno ostrovčeka, stavy a animácie, pilulka
+  Popups.cs           pop-upy a upozornenia z Windows
   Tabs.cs             karty Hudba, Ovládanie, Systém
   Clipboard.cs        karta Schránka
   Shelf.cs            karta Polica

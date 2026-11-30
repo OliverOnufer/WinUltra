@@ -375,7 +375,8 @@ partial class Island
     static string Field(Dictionary<string, object> d, string key)
     {
         object v;
-        return d != null && d.TryGetValue(key, out v) && v != null ? v.ToString() : "";
+        // Invariant: a decimal like 58.4 would otherwise become "58,4" in Slovak and fail to parse back.
+        return d != null && d.TryGetValue(key, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "";
     }
 
     void OnClaudeEvent(string ev, string id, string cwd, string kind, int pid, IntPtr window, Approval approval)
@@ -625,7 +626,7 @@ partial class Island
 
     // ---------------------------------------------------------------- Claude usage limits
 
-    class ClaudeLimit { public string Label; public int Percent; public DateTime Resets; }
+    internal class ClaudeLimit { public string Label; public int Percent; public DateTime Resets; }
 
     List<ClaudeLimit> limits;
     string limitsError;
@@ -642,34 +643,45 @@ partial class Island
 
     // Runs the person's own claude-limits.py (it reads the Claude Code login and asks Anthropic).
     // Ostrov itself never connects to Anthropic or touches the login. Skipped while a game is in front.
-    void FetchLimits()
+    void FetchLimits(bool force = false)
     {
-        if (!Opt.ClaudeLimits || limitsBusy || gameNow || (hidden && !Opt.UserHidden) || DateTime.Now < nextLimits) return;
+        if (!Opt.ClaudeLimits || limitsBusy || gameNow || (hidden && !Opt.UserHidden)) return;
+        if (DateTime.Now < nextLimits && !(force && DateTime.Now >= limitsRetryAfter)) return;
         nextLimits = DateTime.Now.AddMinutes(5);
         string script = LimitsScript;
         if (!File.Exists(script)) { limitsError = "Skript claude-limits.py sa nenašiel"; AfterClaudeChange(); return; }
         limitsBusy = true;
         limitsAt = DateTime.Now;
+        string args = "\"" + script + "\" --json" + (force ? " -f" : "");
         ThreadPool.QueueUserWorkItem(delegate
         {
             string error = null, output = null;
-            try
+            // "python" first; if it is missing (or only the Microsoft Store alias, exit 9009), the "py" launcher.
+            foreach (var exe in new[] { "python", "py" })
             {
-                var psi = new ProcessStartInfo("python", "-X utf8 \"" + script + "\" --json")
+                error = null;
+                try
                 {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                };
-                using (var p = Process.Start(psi))
-                {
-                    var outTask = p.StandardOutput.ReadToEndAsync();
-                    var errTask = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch (Exception) { } error = "Skript neodpovedal"; }
-                    else if (p.ExitCode != 0) error = LimitsErrorText(errTask.Result + outTask.Result);
-                    else output = outTask.Result;
+                    var psi = new ProcessStartInfo(exe, "-X utf8 " + args)
+                    {
+                        UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                        StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                    };
+                    using (var p = Process.Start(psi))
+                    {
+                        var outTask = p.StandardOutput.ReadToEndAsync();
+                        var errTask = p.StandardError.ReadToEndAsync();
+                        if (!p.WaitForExit(30000)) { try { p.Kill(); } catch (Exception ex) { Store.Log("limits kill: " + ex.Message); } error = "Skript neodpovedal"; }
+                        else if (p.ExitCode == 9009) { error = "Python sa nedá spustiť"; continue; }
+                        else if (p.ExitCode != 0) error = errTask.Result + outTask.Result;
+                        else output = outTask.Result;
+                    }
+                    break;
                 }
+                catch (Exception ex) { error = "Python sa nedá spustiť"; Store.Log("limits " + exe + ": " + ex.Message); }
             }
-            catch (Exception ex) { error = "Python sa nedá spustiť"; Store.Log("limits: " + ex.Message); }
+            int retry = error != null ? RetryAfter(error) : 0;
+            if (error != null && error != "Skript neodpovedal" && error != "Python sa nedá spustiť") error = LimitsErrorText(error);
             Ui(delegate
             {
                 limitsBusy = false;
@@ -677,13 +689,20 @@ partial class Island
                 {
                     bool stale;
                     var list = ParseLimits(output, out stale);
-                    if (list != null) { limits = list; limitsStale = stale; limitsCachedAt = DateTime.MinValue; limitsError = null; WarnLimits(); }
+                    if (list != null) { limits = list; limitsStale = stale; limitsCachedAt = DateTime.MinValue; limitsError = null; limitsExpired = false; WarnLimits(); }
                     else limitsError = "Neznámy formát limitov";
                 }
                 else
                 {
                     limitsError = error;
-                    if (error != null && error.Contains("obmedzil")) nextLimits = DateTime.Now.AddMinutes(15);
+                    limitsExpired = error != null && error.StartsWith("Prihlásenie vypršalo");
+                    if (error != null && error.Contains("obmedzil"))
+                    {
+                        // The server says how long to wait; asking sooner only keeps the block going.
+                        limitsRetryAfter = DateTime.Now.AddSeconds(Math.Max(retry, 15 * 60));
+                        nextLimits = limitsRetryAfter;
+                        limitsError = "Anthropic dočasne obmedzil dopyty, skúsim " + Until(limitsRetryAfter);
+                    }
                     if (limits == null) LimitsFromCache();
                 }
                 AfterClaudeChange();
@@ -691,9 +710,35 @@ partial class Island
         });
     }
 
-    static string LimitsErrorText(string text)
+    DateTime limitsRetryAfter = DateTime.MinValue;
+    bool limitsExpired;
+
+    // "error: usage endpoint returned HTTP 429 (retry-after 3253)" -> 3253
+    internal static int RetryAfter(string text)
     {
-        if (text.Contains("expired")) return "Prihlásenie vypršalo – otvor Claude Code";
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"retry-after (\d+)");
+        int s;
+        return m.Success && int.TryParse(m.Groups[1].Value, out s) ? s : 0;
+    }
+
+    // Claude Code in a terminal renews the login in ~/.claude/.credentials.json (the desktop app keeps its own copy).
+    void RenewClaudeLogin()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("cmd.exe", "/k title Obnova prihlásenia Clauda & echo Po načítaní Claude Code ho zavri (Ctrl+C dvakrát). & claude")
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            });
+            nextLimits = DateTime.MinValue;
+        }
+        catch (Exception ex) { Store.Log("claude login: " + ex.Message); limitsError = "Claude Code sa nedá spustiť"; AfterClaudeChange(); }
+    }
+
+    internal static string LimitsErrorText(string text)
+    {
+        if (text.Contains("expired")) return "Prihlásenie vypršalo – obnov ho tlačidlom nižšie";
         if (text.Contains("credentials")) return "Claude Code nie je prihlásený";
         if (text.Contains("HTTP 429")) return "Anthropic dočasne obmedzil dopyty, skúsim neskôr";
         if (text.Contains("HTTP")) return "Anthropic odmietol požiadavku";
@@ -717,7 +762,7 @@ partial class Island
         catch (Exception ex) { Store.Log("limits cache: " + ex.Message); }
     }
 
-    static List<ClaudeLimit> ParseLimits(string json, out bool stale)
+    internal static List<ClaudeLimit> ParseLimits(string json, out bool stale)
     {
         stale = false;
         try
@@ -883,28 +928,51 @@ partial class Island
         {
             limitList.Children.Add(Small(limitsError ?? (limitsBusy ? "Načítavam…" : "Zatiaľ nenačítané."), limitsError != null ? UI.Orange : UI.Dim));
             if (!limitsBusy) FetchLimits();
+            LimitButtons();
             return;
         }
         foreach (var l in limits.Take(3))
         {
+            // Old data whose window already reset says nothing about the new window.
+            bool passed = l.Resets > DateTime.MinValue && l.Resets < DateTime.Now;
             var head = UI.Columns(UI.Star, UI.Auto);
             head.Children.Add(UI.At(UI.Text(l.Label, 12.5, UI.Fg, FontWeights.SemiBold), 0));
-            Brush tone = l.Percent >= 90 ? UI.Red : l.Percent >= 75 ? UI.Orange : UI.Green;
-            head.Children.Add(UI.At(UI.Text(l.Percent + " %", 12.5, tone, FontWeights.SemiBold), 1));
+            Brush tone = passed ? UI.Dim : l.Percent >= 90 ? UI.Red : l.Percent >= 75 ? UI.Orange : UI.Green;
+            head.Children.Add(UI.At(UI.Text(passed ? "—" : l.Percent + " %", 12.5, tone, FontWeights.SemiBold), 1));
             limitList.Children.Add(head);
             var track = new Grid { Height = 6, Margin = new Thickness(0, 4, 0, 3) };
             track.Children.Add(new Border { Background = UI.B("#2EFFFFFF"), CornerRadius = new CornerRadius(3) });
             var fill = new Border { Background = tone, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left };
-            int pct = l.Percent;
+            int pct = passed ? 0 : l.Percent;
             track.SizeChanged += delegate { fill.Width = track.ActualWidth * Math.Max(0, Math.Min(100, pct)) / 100.0; };
             track.Children.Add(fill);
             limitList.Children.Add(track);
-            var reset = Small(l.Resets > DateTime.MinValue ? (l.Resets < DateTime.Now ? "reset už prebehol" : "reset " + Until(l.Resets)) + " (" + l.Resets.ToString("ddd HH:mm", new CultureInfo("sk-SK")) + ")" : "", UI.Dim);
+            var reset = Small(l.Resets > DateTime.MinValue ? (passed ? "po resete, čakám na nové údaje" : "reset " + Until(l.Resets) + " (" + l.Resets.ToString("ddd HH:mm", new CultureInfo("sk-SK")) + ")") : "", UI.Dim);
             reset.Margin = new Thickness(0, 0, 0, 7);
             limitList.Children.Add(reset);
         }
         string foot = limitsStale && limitsCachedAt > DateTime.MinValue ? "staré údaje (" + Ago(limitsCachedAt) + ")" + (limitsError != null ? " · " + limitsError : "")
             : limitsError ?? (limitsStale ? "offline, staršie údaje" : "aktualizované " + Ago(limitsAt));
         limitList.Children.Add(Small(foot, limitsError != null ? UI.Orange : UI.Dim));
+        LimitButtons();
+    }
+
+    // "Obnoviť" (skips the 5-minute wait, not a "too many requests" pause) and, after an expired login, "Obnoviť prihlásenie".
+    void LimitButtons()
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        bool blocked = DateTime.Now < limitsRetryAfter;
+        var refresh = UI.Button(Centered(UI.Text(limitsBusy ? "Načítavam…" : "Obnoviť", 11.5, blocked ? UI.Dim : UI.Fg, FontWeights.SemiBold)), 74, 24, 12, UI.B("#22FFFFFF"),
+            delegate { if (!limitsBusy && !blocked) { FetchLimits(true); AfterClaudeChange(); } });
+        if (blocked) refresh.ToolTip = "Anthropic obmedzil dopyty, skúsim " + Until(limitsRetryAfter);
+        row.Children.Add(refresh);
+        if (limitsExpired)
+        {
+            var login = UI.Button(Centered(UI.Text("Obnoviť prihlásenie", 11.5, UI.Fg, FontWeights.SemiBold)), 124, 24, 12, ClaudeColor, RenewClaudeLogin);
+            login.Margin = new Thickness(0, 6, 0, 0);
+            login.ToolTip = "Otvorí Claude Code v termináli, ten obnoví prihlásenie. Potom ho zavri.";
+            row.Children.Add(login);
+        }
+        limitList.Children.Add(row);
     }
 }

@@ -208,7 +208,7 @@ partial class Island
                 if (playing) pos += DateTimeOffset.Now - tl.LastUpdatedTime;
             }
         }
-        catch (Exception) { }    // the timeline comes and goes with the player
+        catch (Exception qe) { Store.Quiet("Tabs:211", qe); }    // the timeline comes and goes with the player
         if (len.TotalSeconds < 1) { progressRow.Visibility = Visibility.Collapsed; return; }
         if (pos > len) pos = len;
         if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
@@ -531,7 +531,7 @@ partial class Island
                     }
                     if (version != mediaVersion) return;
                     mediaKey = key;
-                    try { SetTint(art != null ? AverageColor((BitmapSource)art) : Color.FromRgb(0x4A, 0x6C, 0xFF)); } catch (Exception) { }
+                    try { SetTint(art != null ? AverageColor((BitmapSource)art) : Color.FromRgb(0x4A, 0x6C, 0xFF)); } catch (Exception qe) { Store.Quiet("Tabs:534", qe); }
                 }
                 appName = PrettyApp(s.SourceAppUserModelId);
             }
@@ -602,7 +602,7 @@ partial class Island
         int state = NightLight.State();
         if (state < 0 || !NightLight.Set(state == 0))
         {
-            try { Process.Start("ms-settings:nightlight"); } catch (Exception) { }
+            try { Process.Start("ms-settings:nightlight"); } catch (Exception qe) { Store.Quiet("Tabs:605", qe); }
             return;
         }
         SetTile(nightTile, state == 0 ? 1 : 0, UI.Orange);

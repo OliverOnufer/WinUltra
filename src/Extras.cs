@@ -83,7 +83,7 @@ static class Display
             if (EnumDisplaySettings(string.IsNullOrEmpty(device) ? null : device, -1, ref dm) && dm.dmDisplayFrequency > 1)
                 return Math.Max(60, Math.Min(165, dm.dmDisplayFrequency));
         }
-        catch (Exception) { }
+        catch (Exception qe) { Store.Quiet("Extras:86", qe); }
         return 120;
     }
 }

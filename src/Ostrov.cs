@@ -399,7 +399,7 @@ namespace Ostrov
             try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch (Exception ex) { Store.Log("uninstall data: " + ex.Message); }
             System.Windows.Forms.MessageBox.Show("Ostrov je odstránený. Teraz môžeš zmazať Ostrov.exe.", "Ostrov",
                 System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
-            try { Process.Start("explorer.exe", "/select,\"" + ThisExe + "\""); } catch (Exception) { }
+            try { Process.Start("explorer.exe", "/select,\"" + ThisExe + "\""); } catch (Exception qe) { Store.Quiet("Ostrov:402", qe); }
         }
 #else
         public static bool StartsWithWindows
@@ -438,14 +438,14 @@ namespace Ostrov
             if (answer != System.Windows.Forms.DialogResult.Yes) return;
             SetStartup(false);
             foreach (var link in new[] { DesktopShortcut, StartMenuShortcut })
-                try { if (File.Exists(link)) File.Delete(link); } catch (Exception) { }
+                try { if (File.Exists(link)) File.Delete(link); } catch (Exception qe) { Store.Quiet("Ostrov:441", qe); }
             try
             {
                 // Remove the files a few seconds after this process has gone.
                 var cmd = "/c timeout /t 3 /nobreak >nul & rmdir /s /q \"" + InstallDir + "\" & rmdir /s /q \"" + DataDir + "\"";
                 Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
             }
-            catch (Exception) { }
+            catch (Exception qe) { Store.Quiet("Ostrov:448", qe); }
             Quit();
         }
 
@@ -458,7 +458,7 @@ namespace Ostrov
                 bool firstInstall = !File.Exists(InstalledExe);
 
                 // Close a copy that is already running, so its file can be replaced.
-                try { using (var ev = EventWaitHandle.OpenExisting(QuitEventName)) ev.Set(); } catch (Exception) { }
+                try { using (var ev = EventWaitHandle.OpenExisting(QuitEventName)) ev.Set(); } catch (Exception qe) { Store.Quiet("Ostrov:461", qe); }
                 try
                 {
                     using (var m = Mutex.OpenExisting(MutexName))
@@ -467,7 +467,7 @@ namespace Ostrov
                         catch (AbandonedMutexException) { m.ReleaseMutex(); }
                     }
                 }
-                catch (Exception) { }
+                catch (Exception qe) { Store.Quiet("Ostrov:470", qe); }
 
                 Directory.CreateDirectory(InstallDir);
                 for (int attempt = 0; ; attempt++)

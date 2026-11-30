@@ -70,7 +70,7 @@ static class Store
         catch (Exception ex)
         {
             Log("load " + System.IO.Path.GetFileName(file) + ": " + ex.Message);
-            try { File.Copy(file, file + ".bad", true); } catch (Exception) { }
+            try { File.Copy(file, file + ".bad", true); } catch (Exception qe) { Store.Quiet("UIParts:73", qe); }
         }
         return null;
     }
@@ -107,8 +107,24 @@ static class Store
                 }
                 File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine);
             }
-            catch (Exception) { }
+            catch (Exception) { }    // nowhere left to report it
         }
+    }
+
+    static readonly Dictionary<string, DateTime> quietSeen = new Dictionary<string, DateTime>();
+
+    // For errors that are expected now and then and handled by skipping: logged at most once an hour per place and kind,
+    // so a repeating failure leaves one line instead of filling error.log.
+    public static void Quiet(string where, Exception ex)
+    {
+        string key = where + "|" + ex.GetType().Name;
+        lock (logGate)
+        {
+            DateTime last;
+            if (quietSeen.TryGetValue(key, out last) && DateTime.Now - last < TimeSpan.FromHours(1)) return;
+            quietSeen[key] = DateTime.Now;
+        }
+        Log(where + ": " + ex.GetType().Name + ": " + ex.Message);
     }
 }
 

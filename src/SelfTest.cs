@@ -158,6 +158,34 @@ static class SelfTest
         }
         catch (Exception ex) { say("Camera monitor: FAILED " + ex.Message); }
 
+        Limits(say);
         File.WriteAllText(outFile, r.ToString());
+    }
+
+    // Offline checks of the Claude limits parsing (the format claude-limits.py --json prints), no network.
+    static void Limits(Action<string> say)
+    {
+        int bad = 0;
+        Action<bool, string> check = (ok, what) => { if (!ok) { bad++; say("Claude limits: FAILED " + what); } };
+        bool stale;
+        var list = Island.ParseLimits("{\"limits\":[{\"kind\":\"session\",\"percent\":33,\"resets_at\":\"2026-11-26T19:40:00.6+00:00\"},"
+            + "{\"kind\":\"weekly_all\",\"percent\":58.4,\"resets_at\":\"2026-11-27T19:00:00+00:00\"},"
+            + "{\"kind\":\"weekly_scoped\",\"percent\":7,\"scope\":{\"model\":{\"display_name\":\"Opus\"}}}],\"_stale\":true}", out stale);
+        check(list != null && list.Count == 3, "three limits");
+        if (list != null && list.Count == 3)
+        {
+            check(list[0].Label == "5 hodín" && list[0].Percent == 33, "session");
+            check(list[0].Resets == new DateTimeOffset(2026, 11, 26, 19, 40, 0, 600, TimeSpan.Zero).LocalDateTime, "session reset time");
+            check(list[1].Label == "Týždeň" && list[1].Percent == 58, "weekly");
+            check(list[2].Label == "Týždeň · Opus" && list[2].Resets == DateTime.MinValue, "scoped weekly without reset");
+        }
+        check(stale, "_stale flag");
+        check(Island.ParseLimits("{\"five_hour\":{}}", out stale) == null, "missing limits list");
+        check(Island.ParseLimits("not json", out stale) == null, "broken json");
+        check(Island.RetryAfter("error: usage endpoint returned HTTP 429 (retry-after 3253)") == 3253, "retry-after");
+        check(Island.RetryAfter("error: usage endpoint returned HTTP 429") == 0, "no retry-after");
+        check(Island.LimitsErrorText("error: token expired. Open").StartsWith("Prihlásenie vypršalo"), "expired text");
+        check(Island.LimitsErrorText("HTTP 429 (retry-after 5)").Contains("obmedzil"), "429 text");
+        say("Claude limits: " + (bad == 0 ? "parsing OK" : bad + " checks failed"));
     }
 }
