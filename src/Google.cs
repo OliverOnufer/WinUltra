@@ -183,6 +183,7 @@ static class Google
     // ---------------------------------------------------------------- API calls (any thread)
 
     public class SignInExpired : Exception { public SignInExpired() : base("Prihlásenie do Google vypršalo.") { } }
+    public class BadClient : Exception { public BadClient() : base("Google odmietol Client ID alebo Client secret (klient bol zmazaný alebo mu bol zmenený secret).") { } }
 
     static string AccessToken()
     {
@@ -202,7 +203,10 @@ static class Google
         }
         catch (WebException ex)
         {
-            if (ErrorText(ex).Contains("invalid_grant")) throw new SignInExpired();
+            string why = ErrorText(ex);
+            if (why.Contains("invalid_grant")) throw new SignInExpired();
+            // The OAuth client itself is refused: deleted, its secret reset, or the ID/secret mistyped.
+            if (why.Contains("invalid_client") || why.Contains("unauthorized_client")) throw new BadClient();
             throw;
         }
         lock (gate)
@@ -271,8 +275,11 @@ static class Google
     }
 
     // Google's error body ("invalid_grant", "access_denied"...), or the HTTP status.
+    // The body can be read only once, so it is kept on the exception for the next caller.
     public static string ErrorText(WebException ex)
     {
+        if (ex.Data.Contains("ostrov.body")) return (string)ex.Data["ostrov.body"];
+        string result;
         try
         {
             var res = ex.Response as HttpWebResponse;
@@ -280,10 +287,12 @@ static class Google
             using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
             {
                 string text = r.ReadToEnd();
-                return "HTTP " + (int)res.StatusCode + " " + (text.Length > 300 ? text.Substring(0, 300) : text);
+                result = "HTTP " + (int)res.StatusCode + " " + (text.Length > 300 ? text.Substring(0, 300) : text);
             }
         }
-        catch (Exception) { return ex.Message; }
+        catch (Exception) { result = ex.Message; }
+        ex.Data["ostrov.body"] = result;
+        return result;
     }
 
     // ---------------------------------------------------------------- small helpers

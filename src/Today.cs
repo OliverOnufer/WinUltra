@@ -82,6 +82,7 @@ partial class Island
             string error = null;
             try { ev = LoadEvents(); }
             catch (Google.SignInExpired ex) { error = ex.Message + " Prihlás sa znova v Nastaveniach → Google."; }
+            catch (Google.BadClient ex) { error = ex.Message + " Skontroluj ich v Google Cloud Console a v Nastaveniach → Google."; Store.Log("google: " + ex.Message); }
             catch (WebException ex) { error = GoogleProblem(ex, "Kalendár"); }
             catch (Exception ex) { error = "Kalendár sa nepodarilo načítať."; Store.Log("calendar: " + ex); }
             if (error == null)
@@ -222,6 +223,7 @@ partial class Island
             string error = null;
             try { Google.Call("PATCH", "https://tasks.googleapis.com/tasks/v1/lists/" + Uri.EscapeDataString(t.ListId) + "/tasks/" + Uri.EscapeDataString(t.Id), "{\"status\":\"completed\"}"); }
             catch (Google.SignInExpired ex) { error = ex.Message; }
+            catch (Google.BadClient ex) { error = ex.Message; }
             catch (WebException ex) { error = GoogleProblem(ex, "Úlohy"); }
             catch (Exception ex) { error = "Úlohu sa nepodarilo odškrtnúť."; Store.Log("task done: " + ex); }
             Ui(delegate
