@@ -382,6 +382,7 @@ partial class Island
     void OnClaudeEvent(string ev, string id, string cwd, string kind, int pid, IntPtr window, Approval approval)
     {
         if (!Opt.ClaudeCode) { if (approval != null) approval.Decide(3); return; }
+        if (IsRenewSession(cwd)) { if (approval != null) approval.Decide(3); return; }    // Ostrov's own quiet login renewal
         if (ev == "SessionEnd")
         {
             claudeSessions.Remove(id);
@@ -696,6 +697,7 @@ partial class Island
                 {
                     limitsError = error;
                     limitsExpired = error != null && error.StartsWith("Prihlásenie vypršalo");
+                    if (limitsExpired) QuietRenew();
                     if (error != null && error.Contains("obmedzil"))
                     {
                         // The server says how long to wait; asking sooner only keeps the block going.
@@ -719,6 +721,56 @@ partial class Island
         var m = System.Text.RegularExpressions.Regex.Match(text, @"retry-after (\d+)");
         int s;
         return m.Success && int.TryParse(m.Groups[1].Value, out s) ? s : 0;
+    }
+
+    // The token in ~/.claude/.credentials.json lasts about 8 hours and only Claude Code renews it; the
+    // desktop app keeps its own copy. So when it has run out, Ostrov runs one tiny "claude -p" out of
+    // sight (Haiku, one turn, a few seconds), Claude Code renews the token itself, and the limits load
+    // again. At most once an hour, never during a game. Ostrov never reads or writes the login itself.
+    static string RenewDir { get { return Path.Combine(Store.Dir, "claude-renew"); } }
+    bool renewing;
+    DateTime lastRenew = DateTime.MinValue;
+
+    void QuietRenew()
+    {
+        if (renewing || gameNow || (DateTime.Now - lastRenew).TotalMinutes < 60) return;
+        renewing = true;
+        lastRenew = DateTime.Now;
+        limitsError = "Obnovujem prihlásenie…";
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool ok = false;
+            try
+            {
+                Directory.CreateDirectory(RenewDir);
+                var psi = new ProcessStartInfo("cmd.exe", "/c claude -p \"Odpovedz len: ok\" --model haiku --max-turns 1")
+                {
+                    UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = RenewDir,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                };
+                using (var p = Process.Start(psi))
+                {
+                    var outTask = p.StandardOutput.ReadToEndAsync();
+                    var errTask = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch (Exception) { } Store.Log("claude renew: no answer in 2 minutes"); }
+                    else if (p.ExitCode != 0) Store.Log("claude renew: exit " + p.ExitCode + " " + (errTask.Result + outTask.Result).Trim());
+                    else ok = true;
+                }
+            }
+            catch (Exception ex) { Store.Log("claude renew: " + ex.Message); }
+            Ui(delegate
+            {
+                renewing = false;
+                if (ok) { nextLimits = DateTime.MinValue; FetchLimits(); }
+                else { limitsError = "Prihlásenie vypršalo – obnov ho tlačidlom nižšie"; AfterClaudeChange(); }
+            });
+        });
+    }
+
+    static bool IsRenewSession(string cwd)
+    {
+        return !string.IsNullOrEmpty(cwd) && string.Equals(cwd.TrimEnd('\\', '/'), RenewDir, StringComparison.OrdinalIgnoreCase);
     }
 
     // Claude Code in a terminal renews the login in ~/.claude/.credentials.json (the desktop app keeps its own copy).

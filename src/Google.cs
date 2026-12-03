@@ -95,7 +95,11 @@ static class Google
     {
         clientId = (clientId ?? "").Trim();
         clientSecret = (clientSecret ?? "").Trim();
-        if (!clientId.EndsWith(".apps.googleusercontent.com")) return "Client ID má tvar …apps.googleusercontent.com.";
+        // Checked here, before the browser opens: a half-replaced ID (old text left in the box) only gets
+        // Google's bare "The OAuth client was not found".
+        if (!System.Text.RegularExpressions.Regex.IsMatch(clientId, @"^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$"))
+            return "Client ID nemá správny tvar (číslo-reťazec.apps.googleusercontent.com). V poli asi ostal starý text: "
+                + "klikni doň, Ctrl+A, Delete a vlož ID znova cez ikonu kopírovania v Google Cloud.";
         if (clientSecret.Length < 10) return "Chýba Client secret.";
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 
