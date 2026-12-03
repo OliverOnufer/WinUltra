@@ -307,11 +307,12 @@ partial class Island : Window
         {
             leaveTimer.Stop();
             pinnedOpen = false;
-            if (mode != Mode.Expanded && !HoldingApproval) hoverTimer.Start();
+            if (mode != Mode.Expanded && !HoldingApproval) { PrepareExpand(); hoverTimer.Start(); }
         };
         root.MouseLeave += delegate
         {
             hoverTimer.Stop();
+            UnprepareExpand();
             if (mode == Mode.Expanded) leaveTimer.Start();
         };
         root.MouseLeftButtonUp += delegate { if (mode != Mode.Expanded && !HoldingApproval) Expand(false); };
@@ -450,6 +451,9 @@ partial class Island : Window
 
     void OnLoaded(object sender, EventArgs e)
     {
+        if (PerfOut != null) Later(1, StartPerfTest);
+        // Build the open panel ahead of time, so even the first opening has nothing heavy to do.
+        Later(4000, delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!built) BuildExpanded(); }), DispatcherPriority.ApplicationIdle); });
         LoadClips();
         LoadShelf();
         InitMedia();
@@ -660,12 +664,11 @@ partial class Island : Window
         pinnedOpen = pinned;
         pinnedAt = DateTime.Now;
         if (mode == Mode.Expanded) return;
-        if (!built) BuildExpanded();
-        if (mode == Mode.Collapsed) CaptureBackdrop();    // from a pop-up, keep the glass it already has
+        if (!prepared) PrepareExpand();    // opened by a shortcut or a click, not by resting the mouse
+        prepared = false;
         Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13);    // back above any other always-on-top window
         popupTimer.Stop();
         mode = Mode.Expanded;
-        Resize(WinW, BigWinH);
         hitStrip.Visibility = Visibility.Collapsed;
         HideLayer(collapsedLayer);
         HideLayer(popupLayer);
@@ -679,6 +682,32 @@ partial class Island : Window
         AnimateTo(ExpW, ExpH, true, null);
         StartLive();
     }
+
+    // The slow part of opening: building the panel, copying the screen behind it for the glass and
+    // growing the window (together 30-100 ms). Done when the mouse arrives, 120 ms before the island
+    // opens, so the opening animation starts at once instead of stalling on its first frames.
+    bool prepared;
+
+    void PrepareExpand()
+    {
+        if (mode == Mode.Expanded) return;
+        if (!built) BuildExpanded();
+        if (mode == Mode.Collapsed) CaptureBackdrop();    // from a pop-up, keep the glass it already has
+        Resize(WinW, BigWinH);
+        prepared = true;
+    }
+
+    // The mouse left before the island opened: shrink the window back round the line or pop-up.
+    void UnprepareExpand()
+    {
+        if (!prepared || mode == Mode.Expanded) return;
+        prepared = false;
+        if (mode == Mode.Popup) Resize(WinW, SmallWinH);
+        else if (!island.HasAnimatedProperties) Resize(RestW, RestH);
+    }
+
+    double RestW { get { return lineMode ? 262 : PillW + 84; } }
+    double RestH { get { return lineMode ? 30 : PillH + Gap + 14; } }
 
     void MaybeCollapse()
     {
@@ -786,7 +815,7 @@ partial class Island : Window
         Action done = delegate
         {
             // At rest the window hugs the line or pill, so the music bars redraw a small area.
-            if (mode == Mode.Collapsed) Resize(line ? 262 : PillW + 84, line ? 30 : PillH + Gap + 14);
+            if (mode == Mode.Collapsed && !prepared) Resize(RestW, RestH);
             trimTimer.Stop();
             trimTimer.Start();
         };

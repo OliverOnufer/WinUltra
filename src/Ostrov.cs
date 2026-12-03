@@ -13,6 +13,7 @@
 // Extra command lines:
 //   Ostrov.exe --open N                opens island tab N (0 Media, 1 Controls, 2 Stats, 3 Clipboard, 4 Shelf, 5 Timer, 6 Claude, 7 Dnes)
 //   Ostrov.exe --selftest out.txt      checks media, volume, brightness, radios, sensors and notifications
+//   Ostrov.exe --perftest out.txt      times every frame of opening, tab switches and closing (Perf.cs)
 
 using System;
 using System.Diagnostics;
@@ -236,6 +237,7 @@ namespace Ostrov
             SetProcessDPIAware();
 
             if (args.Length >= 2 && args[0] == "--selftest") { SelfTest.Run(args[1]); return; }
+            if (args.Length >= 2 && args[0] == "--perftest") Island.PerfOut = Path.GetFullPath(args[1]);
             if (args.Length == 2 && args[0] == "--open")
             {
                 int n;

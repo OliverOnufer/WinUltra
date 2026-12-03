@@ -116,7 +116,16 @@ partial class Island
             tabLabels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
-        if (from != index)
+        // Fill the page first: work done after the slide starts would eat its first frames.
+        if (index == TabClipboard) RenderClips();
+        if (index == TabShelf) RenderShelf();
+        if (index == TabTimer) RenderTimer();
+        if (index == TabClaude) RenderClaude();
+        if (index == TabToday) RenderToday();
+        if (index == TabMedia) UpdateProgress();
+        UpdateSensors();
+        UpdateTickRate();
+        if (from != index && mode == Mode.Expanded)
         {
             // Slide in a little from the side the tab sits on, with a quick fade.
             var page = pages[index];
@@ -126,14 +135,6 @@ partial class Island
             t.X = index > from ? 14 : -14;
             t.BeginAnimation(TranslateTransform.XProperty, Anim(0, 460, Spring.Soft, 0));
         }
-        if (index == TabClipboard) RenderClips();
-        if (index == TabShelf) RenderShelf();
-        if (index == TabTimer) RenderTimer();
-        if (index == TabClaude) RenderClaude();
-        if (index == TabToday) RenderToday();
-        if (index == TabMedia) UpdateProgress();
-        UpdateSensors();
-        UpdateTickRate();
     }
 
     // ---------------------------------------------------------------- Media
